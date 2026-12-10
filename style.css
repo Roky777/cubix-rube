@@ -1,0 +1,144 @@
+:root {
+  color-scheme: dark;
+  background: #121519;
+  color: #faf8f4;
+  font-family: "Avenir Next", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; overscroll-behavior: none }
+button { font: inherit }
+.game {
+  display: grid;
+  grid-template: "hud" auto "space" minmax(0, 1fr) "controls" auto / minmax(0, 1fr);
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: radial-gradient(ellipse at 50% 45%, #30353d 0, #1e2229 42%, #121519 78%);
+}
+.hud {
+  grid-area: hud;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(100%, 480px);
+  height: 38px;
+  margin-inline: auto;
+}
+h1 { margin: 0; font-size: 1.2rem; font-weight: 750; letter-spacing: -.035em }
+#moves { color: #bcc3cb; font-size: .875rem; font-variant-numeric: tabular-nums }
+.space { grid-area: space; min-width: 0; min-height: 0; position: relative }
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  outline-offset: -3px;
+  border-radius: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+canvas:active { cursor: grabbing }
+.controls { grid-area: controls; width: min(100%, 390px); align-self: end; justify-self: center }
+.controls p { margin: 0 0 14px; color: #c5cad2; font-size: .875rem; line-height: 1.35; text-align: center }
+.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px }
+.actions button {
+  min-height: 50px;
+  padding: 8px 10px;
+  border: 1px solid #424852;
+  border-radius: 12px;
+  background: #242931;
+  color: #f6f7f8;
+  cursor: pointer;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
+}
+.actions button:active:not(:disabled) { background: #3c4450 }
+.actions button:disabled { opacity: .4; cursor: default }
+.actions #mix { color: #17191c; background: #f4f4ef; border-color: #fff }
+.actions #mix:active { background: #d4d6d9 }
+:focus-visible { outline: 2px solid #a7c8ff; outline-offset: 3px }
+.sr-only {
+  clip: rect(0, 0, 0, 0); clip-path: inset(50%); position: absolute; width: 1px;
+  height: 1px; padding: 0; overflow: hidden; white-space: nowrap;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .game {
+    grid-template: "hud hud" auto "space controls" minmax(0, 1fr) / minmax(0, 1fr) minmax(124px, 24%);
+    gap: 0 12px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .hud { width: 100%; height: 30px }
+  .controls { align-self: center }
+  .actions { grid-template-columns: 1fr; gap: 6px }
+  .actions button { min-height: 45px }
+  .controls p { font-size: .78rem; margin-bottom: 8px }
+}
+
+.hud-actions { display: flex; align-items: center; gap: 8px }
+.hud-actions button {
+  min-height: 44px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid #424852; color: #e9eef2; background: #1b2129;
+  font-size: .78rem; font-weight: 700; cursor: pointer;
+}
+.hud { height: 46px }
+.mission {
+  position: absolute; z-index: 1; top: 12px; left: 50%; width: min(100%,380px);
+  transform: translateX(-50%); text-align: center; pointer-events: none;
+}
+.mission span, #card-level { color: #afd5e5; font-size: .78rem; font-weight: 700; letter-spacing: .035em }
+.mission h2 { margin: 3px 0 0; font-size: clamp(1.12rem, 4vw, 1.5rem); line-height: 1.14 }
+#game-card {
+  max-width: min(390px, calc(100% - 24px)); width: 100%; max-height: calc(100dvh - 24px);
+  border: 1px solid #657481; border-radius: 20px; padding: 18px;
+  margin: auto auto max(16px, env(safe-area-inset-bottom)); background: #232b35; color: #faf8f4;
+  box-shadow: 0 16px 50px #06080a88;
+}
+#game-card::backdrop { background: #11172063 }
+#game-card h2 { margin: 4px 0 10px; font-size: 1.65rem; line-height: 1.07; letter-spacing: -.025em }
+#game-card p { margin: 0 0 10px; font-size: 1rem; line-height: 1.35; color: #e0e8eb }
+#game-card .card-feedback { margin: 8px 0 0; color: #c0ecf6; min-height: 1.35em; font-size: .875rem }
+#card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px }
+.card-button {
+  min-width: 48px; min-height: 48px; border: 1px solid #596976; border-radius: 11px;
+  background: #303b47; color: #f8faf9; cursor: pointer; padding: 6px 13px; font-weight: 750;
+}
+#card-actions .card-button:first-child:not(:last-child) {
+  color: #162120; background: #e3f6ee; border-color: #e3f6ee;
+}
+.piece-options, .wheel { display: flex; gap: 8px; align-items: center }
+.piece-options .card-button { flex: 1; padding-inline: 4px }
+.piece-options .try-again { border-style: dashed; border-color: #f4ac73 }
+.piece-options .matched { border-color: #91efd2; box-shadow: 0 0 0 1px #91efd2 }
+.piece-target { margin: 0 0 8px }
+.piece { display: inline-flex; gap: 3px; padding: 4px; border-radius: 6px; background: #11161b }
+.swatch {
+  display: inline-block; width: 19px; height: 19px; border-radius: 3px;
+  background: var(--sticker); border: 1px solid #e8f0f549;
+}
+.wheel { justify-content: center }
+.wheel-track { display: flex; gap: 4px; padding: 4px; border-radius: 7px; background: #141b21; touch-action: none }
+.wheel-track .swatch { width: 28px; height: 28px }
+.wheel-home { display: flex; justify-content: center; padding-right: 32px }
+.wheel-home .target-swatch { width: 28px; height: 21px; outline: 2px solid #e7edf1; outline-offset: 1px }
+.pattern { display: grid; grid-template-columns: repeat(3, 9px); gap: 2px; place-content: center; padding: 3px }
+.pattern span { width: 9px; height: 9px; background: #121922; border-radius: 1px }
+.pattern .lit { background: #ffdb00 }
+@media (max-width: 380px) {
+  .hud-actions { gap: 4px }
+  .hud-actions button { padding-inline: 7px }
+  h1 { font-size: 1.05rem }
+  #moves { font-size: .75rem }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .hud { height: 42px }
+  .mission { top: 0; left: 0; transform: none; width: auto; text-align: left }
+  .mission h2 { font-size: 1rem }
+  #game-card { margin: auto max(16px, env(safe-area-inset-right)) auto auto }
+}

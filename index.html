@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121519">
+  <meta name="description" content="Play short games, solve a 3D cube by touch, and race your own time.">
+  <title>Cube Quest</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./game.js"></script>
+</head>
+<body>
+  <main class="game" aria-labelledby="title">
+    <header class="hud">
+      <h1 id="title">Cube Quest</h1>
+      <div class="hud-actions">
+        <span id="moves" aria-label="0 turns" hidden></span>
+        <button type="button" id="mode">Free cube</button>
+        <button type="button" id="speed" hidden>Speed</button>
+      </div>
+    </header>
+    <div id="space" class="space">
+      <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2></div>
+      <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions keyboard-help"></canvas>
+    </div>
+    <footer class="controls">
+      <p id="instructions">Swipe the cube to turn a layer. Drag outside to look around.</p>
+      <p class="sr-only" id="keyboard-help">Arrow keys move the view. Use U, D, L, R, F, and B to turn faces. Hold Shift to reverse.</p>
+      <div class="actions">
+        <button type="button" id="mix">Play</button>
+        <button type="button" id="undo" disabled>Undo</button>
+        <button type="button" id="reset">Reset</button>
+      </div>
+    </footer>
+    <p id="announcement" class="sr-only" role="status"></p>
+  </main>
+  <dialog id="game-card" aria-labelledby="card-title">
+    <span id="card-level"></span>
+    <h2 id="card-title"></h2>
+    <div id="card-body"></div>
+    <div id="card-actions"></div>
+  </dialog>
+</body>
+</html>

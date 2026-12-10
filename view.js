@@ -1,0 +1,220 @@
+import { add, cross, dot, faces, grid, rotate, scale } from './cube.js';
+
+const sides = Object.values(faces);
+const positions = grid.flatMap(x => grid.flatMap(y => grid.map(z => [x, y, z])));
+const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+const normalKey = n => n.map(v => Math.round(v) || 0).join(',');
+const subtract = (a, b) => a.map((v, i) => v - b[i]);
+const unit = v => scale(v, 1 / Math.hypot(...v));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const outside = (pos, side) => dot(pos, side.normal) === 1;
+
+export const homePose = { yaw: .59, pitch: .43 };
+
+export function cameraFor(width, height, { yaw, pitch }) {
+  const eye = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
+  const right = unit(cross([0, 1, 0], eye));
+  const up = cross(eye, right);
+  const size = Math.min(width / 4.9, height / 5.4, 120);
+  const project = p => {
+    const perspective = size * 12 / (12 - dot(p, eye));
+    return [width / 2 + dot(p, right) * perspective, height * .49 - dot(p, up) * perspective];
+  };
+  return { eye, up, project, size };
+}
+
+export function dragForSticker(sticker, offset) {
+  const { horizontal, vertical, side, p } = sticker;
+  const [dx, dy] = offset;
+  const [hx, hy] = horizontal;
+  const [vx, vy] = vertical;
+  const determinant = hx * vy - vx * hy;
+  if (Math.abs(determinant) < 25) return null;
+  const across = (dx * vy - dy * vx) / determinant;
+  const down = (hx * dy - hy * dx) / determinant;
+  const useHorizontal = Math.abs(across) >= Math.abs(down);
+  const components = useHorizontal ? across : down;
+  const tangent = useHorizontal ? side.right : side.down;
+  const screenVector = useHorizontal ? horizontal : vertical;
+  const rotationAxis = cross(side.normal, tangent);
+  const axis = rotationAxis.findIndex(Boolean);
+  const sign = Math.sign(components);
+  return {
+    turn: { axis, layer: p[axis], direction: sign * rotationAxis[axis] },
+    vector: scale(screenVector, sign),
+  };
+}
+
+function contains(quad, point) {
+  const signs = quad.map((a, i) => {
+    const b = quad[(i + 1) % 4];
+    return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+  });
+  return signs.every(n => n >= 0) || signs.every(n => n <= 0);
+}
+
+export class CubeView {
+  constructor(canvas, read) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.read = read;
+    this.hits = [];
+    new ResizeObserver(() => this.draw()).observe(canvas);
+  }
+
+  point(event) {
+    const bounds = this.canvas.getBoundingClientRect();
+    return [event.clientX - bounds.left, event.clientY - bounds.top];
+  }
+
+  pick(point) {
+    return this.hits.findLast(hit => contains(hit.quad, point));
+  }
+
+  path(quad, rounding = 0) {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    if (!rounding) {
+      quad.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    } else {
+      ctx.moveTo(...mix(quad[3], quad[0], 1 - rounding));
+      quad.forEach((point, i) => {
+        const entry = mix(quad[(i + 3) % 4], point, 1 - rounding);
+        const exit = mix(point, quad[(i + 1) % 4], rounding);
+        ctx.lineTo(...entry);
+        ctx.quadraticCurveTo(...point, ...exit);
+      });
+    }
+    ctx.closePath();
+  }
+
+  draw() {
+    const { canvas, ctx } = this;
+    if (!ctx) return;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const { cube, pose, preview, guide } = this.read();
+    const { eye, project, size } = cameraFor(width, height, pose);
+    const stickerMap = new Map(cube.map(s => [s.p.join(',') + '|' + normalKey(s.n), s.face]));
+    const polys = [];
+    const cameraPosition = scale(eye, 12);
+    for (const p of positions) {
+      const turning = preview && p[preview.axis] === preview.layer;
+      const transform = v => turning ? rotate(v, preview.axis, preview.angle) : v;
+      for (const side of sides) {
+        const exterior = outside(p, side);
+        const cut = preview && side.normal[preview.axis] && p[preview.axis] + side.normal[preview.axis] >= -1
+          && p[preview.axis] + side.normal[preview.axis] <= 1
+          && (turning || p[preview.axis] + side.normal[preview.axis] === preview.layer);
+        if (!exterior && !cut) continue;
+        const normal = transform(side.normal);
+        const center = add(p, scale(side.normal, .495));
+        const worldCenter = transform(center);
+        if (dot(normal, subtract(cameraPosition, worldCenter)) <= 0) continue;
+        const coords = (x, y, forward = 0) => project(transform(
+          add(add(center, scale(side.normal, forward)), add(scale(side.right, x), scale(side.down, y))),
+        ));
+        const square = (r, f) => corners.map(([x, y]) => coords(x * r, y * r, f));
+        const face = exterior && stickerMap.get(p.join(',') + '|' + side.normal.join(','));
+        const quad = square(.495, 0);
+        const middle = coords(0, 0);
+        polys.push({
+          depth: dot(worldCenter, eye), normal, quad, p, side, face, exterior,
+          sticker: face && square(.427, .004),
+          horizontal: subtract(coords(1, 0), middle),
+          vertical: subtract(coords(0, 1), middle),
+        });
+      }
+    }
+
+    ctx.save();
+    ctx.translate(width / 2, height * .49 + size * 2.14);
+    ctx.scale(size * 1.75, size * .38);
+    const shadow = ctx.createRadialGradient(0, 0, .05, 0, 0, 1);
+    shadow.addColorStop(0, 'rgba(0, 0, 0, .64)');
+    shadow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = shadow;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+
+    this.hits = [];
+    polys.sort((a, b) => a.depth - b.depth);
+    const light = unit([-.35, .85, .65]);
+    for (const poly of polys) {
+      const luminance = Math.max(0, dot(poly.normal, light));
+      this.path(poly.quad);
+      ctx.fillStyle = poly.exterior ? `rgb(${9 + Math.round(15 * luminance)} ${11 + Math.round(16 * luminance)} ${15 + Math.round(18 * luminance)})` : '#111419';
+      ctx.fill();
+      if (!poly.face) continue;
+      this.path(poly.sticker, .092);
+      ctx.fillStyle = faces[poly.face].color;
+      ctx.fill();
+      const top = Math.min(...poly.sticker.map(p => p[1]));
+      const bottom = Math.max(...poly.sticker.map(p => p[1]));
+      const sheen = ctx.createLinearGradient(0, top, 0, bottom + .01);
+      sheen.addColorStop(0, `rgba(255,255,255,${.05 + luminance * .15})`);
+      sheen.addColorStop(.43, `rgba(0,0,0,${.11 * (1 - luminance)})`);
+      sheen.addColorStop(1, `rgba(0,0,0,${.13 + .15 * (1 - luminance)})`);
+      ctx.fillStyle = sheen;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255,255,255,.14)';
+      ctx.stroke();
+      this.hits.push(poly);
+    }
+    if (guide && !preview) this.drawGuide(guide, project, size);
+  }
+
+  drawGuide(turn, project, size) {
+    const { ctx } = this;
+    const choices = this.hits.filter(hit => hit.p[turn.axis] === turn.layer && !hit.side.normal[turn.axis]);
+    const candidates = choices.map(hit => {
+      const point = add(hit.p, scale(hit.side.normal, .503));
+      const from = project(point);
+      const across = cross(hit.side.normal, hit.side.right)[turn.axis];
+      const down = cross(hit.side.normal, hit.side.down)[turn.axis];
+      const tangent = scale(across ? hit.horizontal : hit.vertical, turn.direction * (across || down) * .15);
+      return { hit, from, tangent, length: Math.hypot(...tangent) };
+    }).sort((a, b) => b.length - a.length);
+    const candidate = candidates[0];
+    if (!candidate || candidate.length < 3) return;
+    const { hit, from, tangent } = candidate;
+    const along = unit(tangent);
+    const sideways = [-along[1], along[0]];
+    const start = add(from, scale(along, -size * .20));
+    const end = add(from, scale(along, size * .29));
+    ctx.save();
+    this.path(hit.sticker, .092);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#bdefff';
+    ctx.stroke();
+    const arrow = () => {
+      ctx.beginPath();
+      ctx.moveTo(...start);
+      ctx.lineTo(...end);
+      for (const direction of [-1, 1]) {
+        ctx.moveTo(...end);
+        ctx.lineTo(...add(add(end, scale(along, -size * .13)), scale(sideways, direction * size * .10)));
+      }
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    arrow();
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = '#12212b';
+    ctx.stroke();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = '#d8f7ff';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
