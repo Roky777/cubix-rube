@@ -36,7 +36,8 @@ export function patternRow(notation,active=-1){
 export function showMessage(heading,label,message,options,pattern='',visual=null){
   badge.textContent=label;
   title.textContent=heading;
-  body.replaceChildren(el('p','',message));
+  body.replaceChildren();
+  if(message)body.append(el('p','',message));
   actions.replaceChildren();
   if(pattern)body.append(patternRow(pattern));
   if(visual)body.append(visual);

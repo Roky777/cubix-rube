@@ -12,20 +12,17 @@
 <body>
   <main id="adventure" class="adventure" aria-labelledby="map-title" hidden>
     <header class="adventure-head">
-      <div class="adventure-brand"><h1 id="map-title" tabindex="-1">Cube Quest</h1><span>Restore the floating workshop</span></div>
-      <div class="repair-count"><span id="repair-label"></span><progress id="repair-progress" max="8" value="0" aria-label="Stations repaired"></progress></div>
+      <h1 id="map-title" tabindex="-1">Cube Quest</h1>
+      <div class="repair-count"><span aria-hidden="true">✦</span><span id="repair-label"></span><progress id="repair-progress" class="sr-only" max="8" value="0" aria-label="Stations repaired"></progress></div>
     </header>
-    <div class="adventure-layout">
-      <section class="map-story" aria-labelledby="station-title">
-        <p class="map-story-step" id="station-step"></p>
-        <h2 id="station-title"></h2>
-        <p id="station-story"></p>
-        <button id="enter-station" type="button"></button>
-      </section>
-      <section class="map-world" aria-label="Workshop map">
-        <ol id="level-map" class="level-map"></ol>
-      </section>
-    </div>
+    <section class="map-world" aria-label="Workshop map">
+      <canvas id="map-trail" aria-hidden="true"></canvas>
+      <ol id="level-map" class="level-map"></ol>
+    </section>
+    <footer class="map-story" aria-labelledby="station-title">
+      <h2 id="station-title"></h2>
+      <button id="enter-station" type="button"></button>
+    </footer>
   </main>
   <section id="rotate-screen" class="rotate-screen" role="region" aria-labelledby="rotate-title" hidden>
     <div><span class="rotate-icon" aria-hidden="true">↻</span>
@@ -44,19 +41,19 @@
   </main>
   <main id="cube-game" class="game" aria-labelledby="title" hidden>
     <header class="hud">
-      <h1 id="title">Cube Quest <small id="cube-size">2×2</small></h1>
+      <h1 id="title" class="sr-only">Cube Quest <small id="cube-size">2×2</small></h1>
+      <button type="button" id="mode">Map</button>
       <div class="hud-actions">
         <span id="moves" aria-label="0 turns" hidden></span>
         <button type="button" id="goal" hidden>Goal</button>
-        <button type="button" id="look-view" aria-pressed="false" title="Drag anywhere to look around">Look</button>
         <button type="button" id="tilt" aria-pressed="false">Tilt view</button>
-        <button type="button" id="home-view">Home view</button>
-        <button type="button" id="mode">Map</button>
+        <button type="button" id="home-view" aria-label="Reset view" title="Reset view">⟲</button>
       </div>
     </header>
     <div id="space" class="space">
       <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions gesture-help keyboard-help"></canvas>
-      <span class="gesture-help" id="gesture-help"><span class="turn-help">Swipe to turn · Two fingers to look</span><span class="look-help">Drag to look · Tap Look again to turn</span></span>
+      <button type="button" id="orbit-pad" aria-describedby="gesture-help"><span aria-hidden="true">✥</span> Look</button>
+      <span class="sr-only" id="gesture-help">Swipe the cube to turn a layer. Drag the Look pad or use two fingers to look around. Tap the pad to rotate the view by a quarter turn.</span>
     </div>
     <footer class="controls">
       <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2><p id="step-progress" hidden></p><p id="move-pace" hidden></p><div id="pattern-line" hidden></div></div>

@@ -24,6 +24,7 @@ const formatTime=ms=>(ms/1000).toFixed(1)+'s';
 let pose={...homePose}, initial=[], turns=[], cube=pocket();
 let gesture=null, orbit=null, preview=null, frame=0, animating=false, watchTask=0;
 let inputFrame=0, settleTurn=null;
+let padDrag=null;
 let mode='three', index=0, furthest=0, mastered=false, score=[];
 let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
@@ -245,7 +246,8 @@ function render() {
   if(racing())updateClock();
   else $('moves').textContent=turns.length===1?'1 turn':turns.length+' turns';
   $('mission').hidden=mode==='free';
-  $('level').textContent=inLesson?lessonLabel()+(label?' · '+label:''):'Speed';
+  $('level').textContent=mode==='three'&&phase==='cube'&&teachingStep()
+    ?'Round '+(caseIndex+1):pacedWatch()?'Together':inLesson?lessonLabel()+(label?' · '+label:''):'Speed';
   $('objective').textContent=inLesson?stepTitle(phase==='watch'?watchStep:progress?.step??0):'Beat your time';
   $('goal').hidden=!teachingStep()||phase!=='cube';
   const check=$('step-progress');
@@ -297,6 +299,7 @@ function cancel() {
   const captured=orbit?.points;
   gesture=null;
   orbit=null;
+  padDrag=null;
   if(active&&canvas.hasPointerCapture(active.id))canvas.releasePointerCapture(active.id);
   if(captured)for(const id of captured.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
   clearTimeout(watchTask);
@@ -335,7 +338,7 @@ function introduce(){
     const actions=[['Practise together',()=>watch()]];
     if(index<furthestThree)actions.push(['Try on my own',()=>startPractice()]);
     actions.push(['Map',showCampaign]);
-    showMessage(entry.title,stations[index].name,entry.rule,actions,'',stationBrief(index,goalPicture(index)));
+    showMessage(entry.title,stations[index].name,'',actions,'',stationBrief(index,goalPicture(index)));
     return;
   }
   const toy=entry.toy||(mode==='learn'&&smallToys[entry.title]);
@@ -381,7 +384,7 @@ function cueWatchMove(){
   watchPaused=false;
   activeMove=watchExample.route[watchStep];
   const words=turnWords[notation(activeMove)][2];
-  note=words+'. Swipe the outlined sticker, or tap Show this move.';
+  note=words+'. Follow the arrow.';
   render();
   canvas.focus();
 }
@@ -456,7 +459,7 @@ function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
   if(pacedWatch()){
     lookForEdge=index===0&&example===entry.demo;
     if(lookForEdge){
-      note='Tap the loose white edge. An edge has two colours.';
+      note='Tap the loose white edge.';
       render();
       canvas.focus();
     }else cueWatchMove();
@@ -515,7 +518,7 @@ function advance(){
   if(mode==='three'&&!item().solo){
     const nextCase=caseIndex+1<(item().cases?.length??1);
     if(nextCase){
-      showMessage('Practice complete!',lessonLabel(),course?.payoff??item().payoff,
+      showMessage('Nice work!',lessonLabel(),course?.payoff??item().payoff,
         [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Map',showCampaign]],
         '',teachingStep()?goalPicture(index):null);
       return;
@@ -761,7 +764,7 @@ function showCampaign(){
     [watchPaused,lookForEdge,activeMove]=waiting;
   }
   tilt?.stop();
-  setLookMode(false);
+  padDrag=null;
   $('tilt-status').hidden=true;
   $('workshop').hidden=true;
   $('cube-game').hidden=true;
@@ -789,6 +792,7 @@ function orientScreen(){
   $('rotate-screen').hidden=!portrait.matches;
   tilt?.reset();
   if(portrait.matches){
+    padDrag=null;
     if(orbit){for(const id of [...orbit.points.keys()])endOrbit(id);}
     if(gesture)cancelGesture({pointerId:gesture.id});
   }
@@ -815,16 +819,8 @@ lock.onclick=async()=>{
 tilt=createTilt($('tilt'),$('tilt-status'),{
   read:()=>pose,
   write:next=>{pose=next;drawInput();},
-  blocked:()=>Boolean(gesture||orbit)||animating||card.open||portrait.matches||$('cube-game').hidden,
+  blocked:()=>Boolean(gesture||orbit||padDrag)||animating||card.open||portrait.matches||$('cube-game').hidden,
 });
-const lookButton=$('look-view');
-let lookMode=false;
-function setLookMode(active){
-  lookMode=active;
-  lookButton.setAttribute('aria-pressed',String(active));
-  $('space').classList.toggle('look-mode',active);
-}
-lookButton.onclick=()=>setLookMode(!lookMode);
 $('home-view').onclick=()=>{
   pose={...homePose};
   tilt.reset();
@@ -849,7 +845,7 @@ function drawInput(){
 canvas.addEventListener('pointerdown', event => {
   if(event.button!==0&&event.button!==2)return;
   settleTurn?.();
-  if(animating||orbit||card.open||(phase!=='cube'&&!pacedWatch()))return;
+  if(animating||orbit||padDrag||card.open||(phase!=='cube'&&!pacedWatch()))return;
   if(inputFrame){
     cancelAnimationFrame(inputFrame);
     inputFrame=0;
@@ -866,7 +862,7 @@ canvas.addEventListener('pointerdown', event => {
     view.draw();
     return;
   }
-  const sticker=event.button===2||(lookMode&&!lookForEdge)?null:view.pick(start);
+  const sticker=event.button===2?null:view.pick(start);
   gesture = { id: event.pointerId, type:event.pointerType, start, latest:start, sticker, pose: { ...pose }, drag: null, travel: 0 };
   tilt.reset();
   canvas.setPointerCapture(event.pointerId);
@@ -879,6 +875,47 @@ function orbitCenter(points){
 function orbitPose(origin,offset,speed){
   return {yaw:origin.yaw-offset[0]*speed,pitch:boundPitch(origin.pitch+offset[1]*speed)};
 }
+const pad=$('orbit-pad');
+function turnView(){
+  pose={...pose,yaw:pose.yaw-Math.PI/2};
+  tilt.reset();
+  drawInput();
+  save();
+}
+pad.addEventListener('pointerdown',event=>{
+  if(event.button!==0||gesture||orbit||padDrag||card.open)return;
+  settleTurn?.();
+  if(card.open||animating)return;
+  tilt.reset();
+  padDrag={id:event.pointerId,start:view.point(event),pose:{...pose},moved:false};
+  pad.setPointerCapture(event.pointerId);
+});
+function movePad(event){
+  if(padDrag?.id!==event.pointerId)return;
+  const delta=distance(view.point(event),padDrag.start);
+  if(!padDrag.moved&&Math.hypot(...delta)<5)return;
+  padDrag.moved=true;
+  pose=orbitPose(padDrag.pose,delta,.022);
+  drawInput();
+}
+pad.addEventListener('pointermove',movePad);
+pad.addEventListener('pointerup',event=>{
+  if(padDrag?.id!==event.pointerId)return;
+  movePad(event);
+  const moved=padDrag.moved;
+  padDrag=null;
+  if(moved){tilt.reset();save();}
+  else turnView();
+});
+function cancelPad(event){
+  if(padDrag?.id!==event.pointerId)return;
+  padDrag=null;
+  tilt.reset();
+  save();
+}
+pad.addEventListener('pointercancel',cancelPad);
+pad.addEventListener('lostpointercapture',cancelPad);
+pad.onclick=event=>{if(event.detail===0&&!padDrag&&!gesture&&!orbit&&!card.open)turnView();};
 function updateGesture(event) {
   if(orbit?.points.has(event.pointerId)){
     orbit.points.set(event.pointerId,view.point(event));
