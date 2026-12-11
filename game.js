@@ -3,7 +3,8 @@ import { card, patternRow, showMessage, turnWords } from './activity.js';
 import { playToy } from './discovery.js';
 import { learningCube } from './games.js';
 import { faster, freshSetup, inspectWhiteLayer, lessons, play, pocket, stateKey } from './pocket.js';
-import { smallToys, threeLessons } from './transfer.js';
+import { smallToys } from './transfer.js';
+import { milestones, threeLessons } from './three-course.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
 
 const $=id=>document.getElementById(id);
@@ -18,7 +19,8 @@ const formatTime=ms=>(ms/1000).toFixed(1)+'s';
 
 let pose={...homePose}, initial=[], turns=[], cube=pocket();
 let gesture=null, preview=null, frame=0, animating=false, watchTask=0;
-let mode='learn', index=0, furthest=0, mastered=false, score=[];
+let mode='three', index=0, furthest=0, mastered=false, score=[];
+let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
 let phase='ready', course=null, routeMap=new Map(), activeMove=null, watchStep=0;
 let lessonSave=null, freeSave=null, practiceSave=null, assist=false, note='';
@@ -29,7 +31,15 @@ const racing=()=>mode==='speed'||mode==='speed3';
 const list=()=>mode==='three'?threeLessons:mode==='faster'?faster:lessons;
 const item=()=>list()[index];
 const learning=()=>mode==='learn'||mode==='faster'||mode==='three';
-const lessonLabel=()=>mode==='faster'?'Faster trick '+(index+1)+' of '+faster.length:order()+'×'+order()+' · Game '+(index+1)+' of '+list().length;
+const lessonLabel=()=>{
+  if(mode==='three'){
+    if(index>=milestones.length)return index===milestones.length?'3×3 · Full practice':'3×3 · First solo solve';
+    const cases=item().cases.length;
+    return '3×3 · Step '+(index+1)+' of '+milestones.length+' · Case '+(caseIndex+1)+'/'+cases;
+  }
+  return mode==='faster'?'Faster trick '+(index+1)+' of '+faster.length:'2×2 · Game '+(index+1)+' of '+lessons.length;
+};
+const caseFor=()=>item().cases?.[caseIndex]??item().practice;
 const base=()=>order()===3?learningCube():pocket();
 const fresh=()=>order()===3?scramble():freshSetup();
 const routeAt=()=>routeMap.get(stateKey(cube));
@@ -38,12 +48,12 @@ const guideTurn=()=>phase==='watch'?activeMove:phase==='cube'&&learning()&&assis
 function read() {
   try{return JSON.parse(localStorage.getItem(storageKey));}catch{return null;}
 }
-function snapshot() {return {index,initial,turns,pose,phase,assist,transferPrompt};}
+function snapshot() {return {index,caseIndex,initial,turns,pose,phase,assist,transferPrompt,rehearsalCheckpoint};}
 function save() {
   if(mode==='learn'&&phase!=='watch')lessonSave=snapshot();
   if(mode==='three'&&phase!=='watch')lastThree=snapshot();
   if(mode==='free')freeSave=snapshot();
-  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,score,threeScore,mode,layerLessons:2}));}catch{}
+  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,furthestThree,score,threeScore,mode,layerLessons:2,eightSteps:1}));}catch{}
 }
 function setupState(setup, history=[], angle=homePose) {
   initial=setup;
@@ -71,25 +81,31 @@ function restore() {
     if(saved.furthest>=6)saved.furthest+=2;
     if(saved.lessonSave?.index>=6)saved.lessonSave.index+=2;
   }
+  const newPath=saved.eightSteps!==1;
   mastered=Boolean(saved.mastered);
   masteredThree=Boolean(saved.masteredThree);
   furthest=Number.isInteger(saved.furthest)?clamp(saved.furthest,0,lessons.length-1):0;
   score=Array.isArray(saved.score)?saved.score.filter(ms=>Number.isFinite(ms)&&ms>0):[];
   threeScore=Array.isArray(saved.threeScore)?saved.threeScore.filter(ms=>Number.isFinite(ms)&&ms>0):[];
   lessonSave=validSave(saved.lessonSave)&&lessons[saved.lessonSave.index]?saved.lessonSave:null;
-  lastThree=validSave(saved.lastThree,true)&&threeLessons[saved.lastThree.index]?saved.lastThree:null;
+  lastThree=!newPath&&validSave(saved.lastThree,true)&&threeLessons[saved.lastThree.index]?saved.lastThree:null;
+  furthestThree=!newPath&&Number.isInteger(saved.furthestThree)?clamp(saved.furthestThree,0,threeLessons.length-1):0;
   freeSave=validSave(saved.freeSave)?saved.freeSave:null;
+  if(newPath)return;
   if(saved.mode==='free') {
     mode='free'; phase='cube';
     setupState(freeSave?.initial??[],freeSave?.turns??[]);
-  }else if(lessonSave||saved.mode==='three'&&lastThree){
-    if(saved.mode==='three'&&lastThree)mode='three';
+  }else{
+    if(saved.mode==='learn'&&lessonSave)mode='learn';
     const prior=mode==='three'?lastThree:lessonSave;
+    if(!prior)return;
     index=prior.index;
+    caseIndex=Number.isInteger(prior.caseIndex)?clamp(prior.caseIndex,0,(item().cases?.length??1)-1):0;
     phase=['ready','cube','won'].includes(prior.phase)?prior.phase:'ready';
     assist=Boolean(prior.assist);
     transferPrompt=prior.transferPrompt??'';
-    course=item().practice;
+    course=caseFor();
+    rehearsalCheckpoint=Number.isInteger(prior.rehearsalCheckpoint)?clamp(prior.rehearsalCheckpoint,0,course?.stages?.length??0):0;
     const p=prior.pose;
     setupState(prior.initial,prior.turns,Number.isFinite(p?.yaw)&&Number.isFinite(p?.pitch)
       ? {yaw:p.yaw%(2*Math.PI),pitch:boundPitch(p.pitch)}:homePose);
@@ -121,8 +137,11 @@ function marks() {
 }
 
 function stepTitle(step) {
-  const dataset=phase==='watch'?item().demo:course;
-  if(dataset?.stages)return dataset.stages.find(stage=>step<stage.end)?.name??item().title;
+  const dataset=phase==='watch'?watchExample:course;
+  if(dataset?.stages){
+    if(phase==='cube')return dataset.stages[rehearsalCheckpoint]?.name??item().title;
+    return dataset.stages.find(stage=>step<stage.end)?.name??item().title;
+  }
   if(!dataset?.groups)return item().title;
   let end=0;
   for(const group of dataset.groups){
@@ -189,7 +208,7 @@ function render() {
     const token=notation(move);
     pattern.replaceChildren(patternRow(token,0));
   }
-  const explanation=inLesson?(phase==='watch'?'Watch the glowing turn.':item().tryText
+  const explanation=inLesson?(phase==='watch'?'Watch the glowing turn.':course?.clue??item().tryText
     ?? (item().together?'Use the trick for the step above.':assist?'Copy the trick on this new mix.':'Try the trick you just watched.'))
     :racing()?(timeStart?'Solve all six sides.':'Your first turn starts the clock.')
     :'Swipe a layer. Drag outside the cube to look around.';
@@ -220,6 +239,8 @@ function startLesson(lessonIndex, nextMode='learn') {
   cancel();
   mode=nextMode;
   index=lessonIndex;
+  caseIndex=0;
+  rehearsalCheckpoint=0;
   phase='ready';
   course=null;
   routeMap.clear();
@@ -255,26 +276,43 @@ function introduce(){
     showMessage(entry.title,lessonLabel(),entry.rule,[['Give me a mix',()=>startPractice()],['Review tricks',review]]);
     return;
   }
+  if(mode==='three'&&entry.together){
+    showMessage(entry.title,lessonLabel(),entry.rule,[['Try the eight steps',()=>startPractice()],['Watch a full solve',()=>watch()],['Menu',menu]]);
+    return;
+  }
   showMessage(entry.title,lessonLabel(),entry.rule,[['Watch the trick',()=>watch()],['Menu',menu]],entry.pattern);
 }
-function watch(keepCurrent=false){
+function currentDemonstration(){
+  const stage=course?.stages?.[rehearsalCheckpoint];
+  if(!stage)return course;
+  const start=course.stages[rehearsalCheckpoint-1]?.end??0;
+  return {
+    setup:[...course.setup,...course.route.slice(0,start)],
+    route:course.route.slice(start,stage.end),
+    stages:[{...stage,end:stage.end-start}],
+    payoff:'Check for this pattern on your cube before moving to the next step.',
+  };
+}
+function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
   cancel();
   const entry=item();
-  if(!entry.demo)return;
-  practiceSave=keepCurrent?snapshot():null;
+  const example=replayExample??(keepCurrent?currentDemonstration():entry.demo);
+  if(!example)return;
+  practiceSave=replaySnapshot??(keepCurrent?snapshot():null);
+  watchExample=example;
   phase='watch';
   watchStep=0;
   note='';
-  setupState(entry.demo.setup);
+  setupState(example.setup);
   const epoch=entry;
   const next=()=>{
     if(phase!=='watch'||item()!==epoch)return;
-    const move=epoch.demo.route[watchStep];
+    const move=example.route[watchStep];
     if(!move){
       activeMove=null;
       render();
-      showMessage('See what changed?',lessonLabel(),epoch.payoff,
-        [['My turn',()=>startPractice(practiceSave)],['Watch again',()=>watchAgain()],['Menu',menu]]);
+      showMessage('See what changed?',lessonLabel(),example.payoff??epoch.payoff,
+        [['My turn',()=>startPractice(practiceSave)],['Watch again',()=>watch(false,example,practiceSave)],['Menu',menu]]);
       return;
     }
     activeMove=move;
@@ -290,16 +328,12 @@ function watch(keepCurrent=false){
   };
   next();
 }
-function watchAgain(){
-  const prior=practiceSave;
-  watch();
-  practiceSave=prior;
-}
 function startPractice(prior=null,prompt=''){
   const entry=item();
   cancel();
   practiceSave=null;
-  course=entry.practice;
+  course=caseFor();
+  rehearsalCheckpoint=prior?.rehearsalCheckpoint??0;
   phase='cube';
   note='';
   transferPrompt=prior?.transferPrompt??prompt;
@@ -316,6 +350,18 @@ function advance(){
     const more=index+1<faster.length;
     showMessage(more?'Trick complete!':'Faster tricks complete',lessonLabel(),item().payoff,
       [[more?'Next game':'Timed solve',()=>more?startLesson(index+1,'faster'):switchMode('speed')],['Menu',menu]]);
+    return;
+  }
+  if(mode==='three'&&!item().solo){
+    const nextCase=caseIndex+1<(item().cases?.length??1);
+    if(nextCase){
+      showMessage('Case complete!',lessonLabel(),item().payoff,
+        [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Menu',menu]]);
+      return;
+    }
+    const label=index===milestones.length-1?'Practise a full solve':index===milestones.length?'Try a fresh mix':'Next step';
+    showMessage(index<milestones.length?'Step complete!':'Ready for a fresh mix?',lessonLabel(),item().payoff,
+      [[label,()=>startLesson(index+1,'three')],['Replay case',()=>startPractice()],['Menu',menu]]);
     return;
   }
   if(!item().solo){
@@ -337,6 +383,8 @@ function finish(nextCube,turn,undo){
   $('announcement').textContent='';
   if(learning()){
     const goal=course?.goal??isSolved;
+    const reached=course?.stages?.findLastIndex(stage=>stage.goal(cube));
+    if(reached!==undefined&&reached>=rehearsalCheckpoint)rehearsalCheckpoint=reached+1;
     const knownStep=routeAt()?.step;
     const midGroup=item().group&&knownStep!==undefined&&knownStep%item().group!==0;
     if(goal(cube)&&!midGroup){
@@ -344,6 +392,8 @@ function finish(nextCube,turn,undo){
       if(mode==='learn')furthest=Math.max(furthest,Math.min(index+1,lessons.length-1));
       if(mode==='learn'&&item().solo)mastered=true;
       if(mode==='three'&&item().solo)masteredThree=true;
+      if(mode==='three'&&caseIndex+1>=(item().cases?.length??1))
+        furthestThree=Math.max(furthestThree,Math.min(index+1,threeLessons.length-1));
       $('announcement').textContent='Game complete.';
       save();
       advance();
@@ -357,6 +407,20 @@ function finish(nextCube,turn,undo){
 }
 
 function review(){
+  if(order()===3){
+    const resumeCurrent=()=>{
+      if(learning()&&phase==='ready')introduce();
+      else if(learning()&&phase==='won')advance();
+    };
+    const choices=[['Keep playing',resumeCurrent]];
+    milestones.slice(0,furthestThree+1).forEach((step,i)=>{
+      choices.push([(i+1)+'. '+step.title,()=>startLesson(i,'three')]);
+    });
+    if(furthestThree>=milestones.length)choices.push(['Full practice',()=>startLesson(milestones.length,'three')]);
+    if(furthestThree>milestones.length)choices.push(['Fresh solve',()=>startLesson(milestones.length+1,'three')]);
+    showMessage('Review the 3×3 steps','3×3','Choose a step you’ve reached.',choices);
+    return;
+  }
   const options=[
     ['Keep playing',()=>{if(phase==='ready'&&learning())introduce();}],
     ['First turns',()=>startLesson(0)],
@@ -375,7 +439,9 @@ function menu(){
     ['Review tricks',review],
     mode==='free'?['2×2 games',resume]:['Free 2×2',()=>switchMode('free')],
   ];
-  if(mastered)options.push(['3×3 games',resumeThree],['Faster 2×2 tricks',()=>startLesson(0,'faster')],['Time a 2×2 solve',()=>switchMode('speed')]);
+  if(mode!=='three')options.push(['3×3 training',resumeThree]);
+  if(mode!=='learn'&&mode!=='free')options.push(['2×2 games',resume]);
+  if(mastered)options.push(['Faster 2×2 tricks',()=>startLesson(0,'faster')],['Time a 2×2 solve',()=>switchMode('speed')]);
   if(masteredThree)options.push(['Time a 3×3 solve',()=>switchMode('speed3')]);
   showMessage('Cube Quest',order()+'×'+order(),'Choose what to play.',options);
 }
@@ -388,7 +454,7 @@ function help(){
     }],['Keep trying',()=>{}]];
   if(item().protectWhite&&!inspectWhiteLayer(cube).layer)
     routes.splice(2,0,['Restore white',restoreWhite]);
-  showMessage('See the trick again?',lessonLabel(),item().rule,routes,item().pattern);
+  showMessage('See the trick for this case',lessonLabel(),course?.clue??item().rule,routes,course?.pattern??item().pattern);
 }
 function restoreWhite(){
   let position=play(initial,base());
@@ -409,9 +475,11 @@ function resumeTrack(state,nextMode){
   cancel();
   index=state.index;
   mode=nextMode;
+  caseIndex=Number.isInteger(state.caseIndex)?clamp(state.caseIndex,0,(item().cases?.length??1)-1):0;
   phase=state.phase;
   assist=state.assist;
-  course=item().practice;
+  course=caseFor();
+  rehearsalCheckpoint=state.rehearsalCheckpoint??0;
   note='';
   transferPrompt=state.transferPrompt??'';
   setupState(state.initial,state.turns,state.pose);
@@ -488,7 +556,7 @@ function turnLayer(turn,from=0,undo=false) {
 
 restore();
 const view=new CubeView(canvas,()=>({cube,pose,preview,guide:guideTurn(),order:order(),marks:marks()}));
-if(mode==='learn'&&!lessonSave)startLesson(0);
+if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
 else {
   render();
   if(learning()&&phase==='ready')introduce();
