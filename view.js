@@ -15,7 +15,7 @@ export function cameraFor(width, height, { yaw, pitch }) {
   const eye = [Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
   const right = unit(cross([0, 1, 0], eye));
   const up = cross(eye, right);
-  const size = Math.min(width / 4.9, height / 5.4, 120);
+  const size = Math.min(width / 5, height / 5.65, 142);
   const project = p => {
     const perspective = size * 12 / (12 - dot(p, eye));
     return [width / 2 + dot(p, right) * perspective, height * .49 - dot(p, up) * perspective];
@@ -25,23 +25,21 @@ export function cameraFor(width, height, { yaw, pitch }) {
 
 export function dragForSticker(sticker, offset) {
   const { horizontal, vertical, side, p } = sticker;
-  const [dx, dy] = offset;
-  const [hx, hy] = horizontal;
-  const [vx, vy] = vertical;
-  const determinant = hx * vy - vx * hy;
-  if (Math.abs(determinant) < 25) return null;
-  const across = (dx * vy - dy * vx) / determinant;
-  const down = (hx * dy - hy * dx) / determinant;
-  const useHorizontal = Math.abs(across) >= Math.abs(down);
-  const components = useHorizontal ? across : down;
+  const acrossLength = Math.hypot(...horizontal);
+  const downLength = Math.hypot(...vertical);
+  const across = acrossLength ? Math.abs(dot(horizontal, offset)) / acrossLength : 0;
+  const down = downLength ? Math.abs(dot(vertical, offset)) / downLength : 0;
+  const useHorizontal = across > down;
+  const alignment = Math.max(across, down) / Math.hypot(...offset);
+  if (!(alignment > .72) || Math.abs(across - down) < Math.max(across, down) * .12) return null;
   const tangent = useHorizontal ? side.right : side.down;
   const screenVector = useHorizontal ? horizontal : vertical;
   const rotationAxis = cross(side.normal, tangent);
   const axis = rotationAxis.findIndex(Boolean);
-  const sign = Math.sign(components);
   return {
-    turn: { axis, layer: p[axis], direction: sign * rotationAxis[axis] },
-    vector: scale(screenVector, sign),
+    turn: { axis, layer: p[axis], direction: rotationAxis[axis] },
+    vector: unit(screenVector),
+    distance: Math.max(38, Math.hypot(...screenVector) * .68),
   };
 }
 
@@ -153,10 +151,16 @@ export class CubeView {
     this.hits = [];
     polys.sort((a, b) => a.depth - b.depth);
     const light = unit([-.35, .85, .65]);
+    const blueLight = unit([-.85, .25, .5]);
+    const pinkLight = unit([.85, .2, -.5]);
     for (const poly of polys) {
       const luminance = Math.max(0, dot(poly.normal, light));
+      const blue = Math.max(0, dot(poly.normal, blueLight));
+      const pink = Math.max(0, dot(poly.normal, pinkLight));
       this.path(poly.quad);
-      ctx.fillStyle = poly.exterior ? `rgb(${9 + Math.round(15 * luminance)} ${11 + Math.round(16 * luminance)} ${15 + Math.round(18 * luminance)})` : '#111419';
+      ctx.fillStyle = poly.exterior
+        ? `rgb(${9 + 15 * luminance + 19 * pink} ${11 + 16 * luminance + 12 * blue} ${16 + 18 * luminance + 23 * blue + 13 * pink})`
+        : '#131725';
       ctx.fill();
       if (!poly.face) continue;
       this.path(poly.sticker, .092);
@@ -172,7 +176,8 @@ export class CubeView {
       ctx.fillStyle = sheen;
       ctx.fill();
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(255,255,255,.14)';
+      ctx.strokeStyle = preview?.held && poly.p[preview.axis] === preview.layer
+        ? 'rgba(218,244,255,.6)' : 'rgba(255,255,255,.14)';
       ctx.stroke();
       const marker=marks.find(mark=>mark.p.every((value,i)=>value===poly.p[i])&&
         (!mark.n||mark.n.every((value,i)=>value===poly.side.normal[i])));

@@ -48,19 +48,21 @@
       <div class="hud-actions">
         <span id="moves" aria-label="0 turns" hidden></span>
         <button type="button" id="goal" hidden>Goal</button>
+        <button type="button" id="look-view" aria-pressed="false" title="Drag anywhere to look around">Look</button>
         <button type="button" id="tilt" aria-pressed="false">Tilt view</button>
         <button type="button" id="home-view">Home view</button>
         <button type="button" id="mode">Map</button>
       </div>
     </header>
     <div id="space" class="space">
-      <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions keyboard-help"></canvas>
+      <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions gesture-help keyboard-help"></canvas>
+      <span class="gesture-help" id="gesture-help"><span class="turn-help">Swipe to turn · Two fingers to look</span><span class="look-help">Drag to look · Tap Look again to turn</span></span>
     </div>
     <footer class="controls">
       <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2><p id="step-progress" hidden></p><p id="move-pace" hidden></p><div id="pattern-line" hidden></div></div>
       <p id="tilt-status" role="status" hidden></p>
       <div id="white-layer" hidden></div>
-      <p id="instructions">Swipe one layer to turn it. Drag beside the cube or use two fingers to look around.</p>
+      <p id="instructions">Swipe a layer to turn it.</p>
       <p class="sr-only" id="keyboard-help">Arrow keys move the view. Use U, D, L, R, F, and B to turn faces. Hold Shift to reverse.</p>
       <div class="actions">
         <button type="button" id="mix">Play</button>

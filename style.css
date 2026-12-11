@@ -361,10 +361,13 @@ canvas:active { cursor: grabbing }
 #move-pace { margin:5px 0 0; color:#bcd9e6; font-size:.78rem; font-weight:650 }
 .game.focus-task #mix { max-width:195px }
 
-:root { --map-gold:#edc184; --map-ink:#172522; --map-line:#735d43 }
+:root {
+  --room:#10141e; --panel:#181e2a; --panel-line:#30394b;
+  --ink:#f2f4f9; --secondary:#bdc7d8; --warm:#f5ce90; --cool:#9ee9f9;
+}
 .adventure {
   width:100%; min-height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr);
-  background:#192b2a; color:#f7e7c7;
+  background:var(--room); color:var(--ink);
   padding: max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
            max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
 }
@@ -382,10 +385,10 @@ canvas:active { cursor: grabbing }
 .adventure-layout { display:grid; grid-template-columns:minmax(166px,24%) minmax(0,1fr); gap:10px; min-height:0 }
 .map-story {
   display:flex; flex-direction:column; justify-content:center; gap:8px; overflow:auto; min-height:0;
-  padding:clamp(10px,2vw,25px); border:1px solid #927751; border-radius:13px;
-  background:linear-gradient(155deg,#30453d,#1a302a); box-shadow:inset 0 0 0 2px #d8ae6e24;
+  padding:clamp(10px,2vw,25px); border:1px solid var(--panel-line); border-radius:13px;
+  background:var(--panel);
 }
-.map-story p { margin:0; line-height:1.28; font-size:clamp(.83rem,1.36vw,1.08rem); color:#f6e6bf }
+.map-story p { margin:0; line-height:1.32; font-size:clamp(.88rem,1.44vw,1.08rem); color:var(--secondary) }
 .map-story p.map-story-step { color:#efc483; font-weight:750; font-size:.76rem }
 .map-story h2 { font:700 clamp(1.4rem,2.7vw,2.8rem)/.98 Georgia,serif; margin:0; color:#ffe2a8 }
 #enter-station,.rotate-screen button {
@@ -395,46 +398,40 @@ canvas:active { cursor: grabbing }
 }
 .map-world {
   position:relative; isolation:isolate; overflow:hidden; min-width:0; min-height:0;
-  border:1px solid #af8e5a; border-radius:14px;
-  background:#678b88 url('./assets/workshop-map.webp') center 54%/cover no-repeat;
-  box-shadow:0 7px 24px #101c1c75,inset 0 0 0 3px #fae3a61c;
-}
-.map-world::before {
-  content:""; position:absolute; inset:0;
-  background:linear-gradient(180deg,transparent 30%,#1e2e2240 70%,#17221999);
-  pointer-events:none;
+  border:1px solid var(--panel-line); border-radius:14px;
+  background:radial-gradient(ellipse at 16% 20%,#1d3549,transparent 60%),
+    radial-gradient(ellipse at 88% 88%,#382438,transparent 59%),#141923;
 }
 .level-map {
-  position:absolute; inset:42% 3% 6%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  position:absolute; inset:15% 4%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
   grid-template-rows:repeat(2,minmax(44px,1fr)); align-items:center; justify-items:center;
   margin:0; padding:0; list-style:none; gap:7px 3px;
 }
 .station-node { width:100%; display:grid; justify-items:center; z-index:1; min-width:0 }
 .level-map::before {
-  content:""; position:absolute; inset:23% 10%;
-  border:3px dotted #e4bd78bc; border-left:0; border-radius:1px 35px 35px 0;
+  content:""; position:absolute; inset:25% 12.5%;
+  border:2px solid #53657b; border-left:0; border-radius:0 24px 24px 0;
   pointer-events:none;
 }
 .station-pin {
-  min-height:52px; width:min(95%,155px); padding:3px 4px 5px; color:#ffe6b4; cursor:pointer;
-  border:1px solid #b79762; border-radius:12px;
-  background:linear-gradient(145deg,#304d44,#203733); box-shadow:0 3px #152b2b, inset 0 1px #d4bd8238;
+  min-height:63px; width:min(90%,155px); padding:6px 4px; color:var(--ink); cursor:pointer;
+  border:1px solid #687d94; border-radius:12px; background:#202b3a;
   display:grid; justify-items:center; align-content:center; gap:3px;
 }
-.station-pin:disabled { background:#293733e8; border-color:#82918b; color:#d7dcd3; cursor:default }
-.station-pin.selection { border-color:#ffe6a3; outline:2px solid #f4d189; outline-offset:2px; background:#3e6a58 }
+.station-pin:disabled { background:#1b2230; border-color:#4c5363; color:var(--secondary); cursor:default }
+.station-pin.selection { border-color:var(--cool); outline:2px solid #8eeaff6e; outline-offset:2px; background:#243d50 }
 .station-pin.is-lit { border-color:#efc379 }
 .station-number {
   display:grid; place-items:center; width:23px; height:23px; border:1px solid #d9ba84; border-radius:50%;
-  background:#9b683b; color:#fff3d3; font-size:.82rem; font-weight:800;
+  background:#425572; color:var(--ink); font-size:.82rem; font-weight:800;
 }
 .station-pin.is-lit .station-number { background:#edbd66; color:#34260d; box-shadow:0 0 9px #ffce7f75 }
-.station-pin:disabled .station-number { background:#4b5953; border-color:#899890; color:#f7eee1 }
-.station-name { font-size:clamp(.65rem,1.35vw,.96rem); font-weight:800; line-height:1.12; text-shadow:0 1px #15251e }
+.station-pin:disabled .station-number { background:#323b4b; border-color:#586275; color:var(--secondary) }
+.station-name { font-size:clamp(.74rem,1.45vw,1rem); font-weight:750; line-height:1.12 }
 .station-brief .station-mission { color:#ffe0a4!important }
-.station-brief .station-why { color:#d6ead8!important }
+.station-brief .station-why { color:#d4e7f2!important }
 .rotate-screen { min-height:100dvh; display:grid; place-items:center; padding:24px; text-align:center;
-  background:#1d312c; color:#fff0ce }
+  background:var(--room); color:var(--ink) }
 .rotate-screen h2 { margin:8px 0; font:700 1.9rem Georgia,serif }
 .rotate-screen p { color:#ead7b5 }
 .rotate-icon { display:inline-block; font-size:2.3rem; color:#ffd183 }
@@ -442,36 +439,45 @@ body.portrait-only .adventure,body.portrait-only .game,body.portrait-only .works
 
 .game {
   grid-template:"hud hud" auto "space controls" minmax(0,1fr)/minmax(0,1fr) clamp(174px,27%,315px);
-  gap:9px 13px; background:#192b2a;
+  gap:9px 13px; background:var(--room);
 }
 .game .hud { width:100%; margin:0; min-height:40px }
 .game h1 { font-family:Georgia,serif; color:#ffe1a1 }
-.game .hud-actions button { background:#233b33; color:#f9e8c7; border-color:#8c7953 }
-#tilt[aria-pressed="true"] { background:#b68c51; color:#211a13 }
+.game .hud-actions button { background:var(--panel); color:var(--ink); border-color:var(--panel-line) }
+.game .hud-actions button[aria-pressed="true"] { background:var(--cool); color:#10212b; border-color:var(--cool) }
 .game .space {
-  border:1px solid #9b8057; border-radius:14px; overflow:hidden;
-  background:linear-gradient(90deg,#192b2a6e,#182e3164), url('./assets/workshop.webp') center / cover no-repeat;
+  border:1px solid var(--panel-line); border-radius:14px; overflow:hidden;
+  background:radial-gradient(ellipse at 50% 32%,#35574a55,transparent 46%),
+    radial-gradient(ellipse at 28% 64%,#26598b76,transparent 61%),
+    radial-gradient(ellipse at 75% 61%,#90436d68,transparent 61%),#111722;
 }
+.game .space.look-mode { border-color:var(--cool) }
+.gesture-help {
+  position:absolute; bottom:8px; left:9px; pointer-events:none;
+  color:#d8e5f4; font-size:.75rem; font-weight:650; text-shadow:0 1px 4px #10141e;
+}
+.look-help,.look-mode .turn-help { display:none }
+.look-mode .look-help { display:inline }
 .game .controls {
   min-width:0; min-height:0; width:100%; height:100%; align-self:stretch; padding:12px;
-  border:1px solid #846f51; border-radius:13px; background:linear-gradient(165deg,#263d35,#1b2d28);
+  border:1px solid var(--panel-line); border-radius:13px; background:var(--panel);
   display:flex; flex-direction:column; justify-content:center; overflow:auto; gap:7px;
 }
 .game .mission { position:static; width:100%; transform:none; text-align:left; pointer-events:auto; }
 .game .mission h2 { font:700 clamp(1.15rem,2.9vw,2.3rem)/1.02 Georgia,serif; color:#ffdea1; margin:4px 0 }
 .game .mission span { color:#e8bf86 }
-.game .controls p { color:#f1e5cd; text-align:left; margin:0; font-size:clamp(.8rem,1.55vw,1.01rem) }
-.game .controls #tilt-status { font-size:.75rem; color:#ffdc98 }
+.game .controls p { color:var(--ink); text-align:left; margin:0; font-size:clamp(.88rem,1.55vw,1.04rem) }
+.game .controls #tilt-status { font-size:.8rem; color:var(--cool) }
 .game .actions,#pattern-line .recipe { justify-content:flex-start }
 .game .actions { display:flex; flex-wrap:wrap; gap:5px }
-.game .actions button { flex:1 1 auto; min-width:64px; max-width:100%; min-height:43px; color:#f8e8c9; background:#30483d; border-color:#897759 }
-.game .actions #mix { color:#231c10; background:linear-gradient(150deg,#ffe2a5,#c99050); border-color:#f7d795 }
+.game .actions button { flex:1 1 auto; min-width:64px; max-width:100%; min-height:44px; color:var(--ink); background:#293449; border-color:#526079 }
+.game .actions #mix { color:#231c10; background:var(--warm); border-color:#f7d795 }
 .game #white-layer { padding:0 0 3px; justify-items:start; margin:0 }
 .game #white-layer b { text-align:left }
 .station-brief #game-card,.game dialog { color:#f8eacf }
-#game-card { background:#253932; border-color:#aa8c58 }
+#game-card { background:#1b2332; border-color:#687a92 }
 #game-card h2 { font-family:Georgia,serif; color:#ffdfa0 }
-#game-card .card-button { background:#3b574a; border-color:#9b8d66; color:#f3e3bf }
+#game-card .card-button { background:#293449; border-color:#526079; color:var(--ink) }
 #card-actions .card-button:first-child:not(:last-child) { background:#f2cd86; border-color:#ffdda0; color:#2a2012 }
 @media (orientation:landscape) and (max-height:540px) {
   .adventure-layout { grid-template-columns:minmax(148px,23%) minmax(0,1fr) }
@@ -481,7 +487,7 @@ body.portrait-only .adventure,body.portrait-only .game,body.portrait-only .works
   .map-story p { font-size:clamp(.77rem,1.42vw,.95rem) }
   .map-story p.map-story-step { font-size:.67rem }
   #enter-station { min-height:43px; }
-  .station-pin { min-height:43px; gap:2px }
+  .station-pin { min-height:53px; gap:3px }
   .station-number { width:20px; height:20px; font-size:.72rem }
   .game { gap:5px 8px; grid-template-columns:minmax(0,1fr) clamp(180px,30%,265px) }
   .game .hud { height:39px; min-height:0 }
@@ -489,9 +495,9 @@ body.portrait-only .adventure,body.portrait-only .game,body.portrait-only .works
   .game .hud-actions button { min-height:42px; padding:0 8px }
   .game .controls { padding:9px; gap:5px }
   .game .controls .mission { padding:0 }
-  .game .actions button { min-height:41px; font-size:.78rem }
+  .game .actions button { font-size:.84rem }
   .game .mission h2 { font-size:1.25rem; }
-  .game .controls p { font-size:.8rem }
+  .game .controls p { font-size:.88rem }
   #game-card { max-width:min(380px,48vw); max-height:calc(100dvh - 17px); margin-right:12px }
   #game-card p { margin-bottom:6px }
   .goal-picture { margin:5px 0; }

@@ -23,6 +23,7 @@ const formatTime=ms=>(ms/1000).toFixed(1)+'s';
 
 let pose={...homePose}, initial=[], turns=[], cube=pocket();
 let gesture=null, orbit=null, preview=null, frame=0, animating=false, watchTask=0;
+let inputFrame=0, settleTurn=null;
 let mode='three', index=0, furthest=0, mastered=false, score=[];
 let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
@@ -268,7 +269,7 @@ function render() {
   const explanation=inLesson?(phase==='watch'?'Watch the glowing turn.':course?.clue??item().tryText
     ?? (item().together?'Use the trick for the step above.':assist?'Copy the trick on this new mix.':'Try the trick you just watched.'))
     :racing()?(timeStart?'Solve all six sides.':'Your first turn starts the clock.')
-    :'Swipe a layer. Drag outside the cube to look around.';
+    :'Swipe a layer to turn it.';
   const coached=focusedTask&&assist&&moveAdvice()?.clue;
   $('instructions').textContent=note||coached||(phase==='cube'&&transferPrompt)||explanation;
   $('mix').textContent=inLesson
@@ -300,6 +301,9 @@ function cancel() {
   if(captured)for(const id of captured.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
   clearTimeout(watchTask);
   cancelAnimationFrame(frame);
+  cancelAnimationFrame(inputFrame);
+  inputFrame=0;
+  settleTurn=null;
   preview=null;
   activeMove=null;
   watchPaused=false;
@@ -699,11 +703,21 @@ function finishSpeed(){
     [['New mix',()=>switchMode(race)],['Menu',menu]]);
 }
 
-function animate(turn,from,target,done){
+function animate(turn,from,target,done,interruptible=false){
   animating=true;
   $('mode').disabled=true;
   const start=performance.now();
-  const duration=reduced.matches?0:(phase==='watch'?280:155);
+  const duration=reduced.matches?0:(phase==='watch'?280:from?105:150);
+  const finishAnimation=()=>{
+    cancelAnimationFrame(frame);
+    settleTurn=null;
+    preview=null;
+    animating=false;
+    $('mode').disabled=false;
+    done?.();
+    render();
+  };
+  if(interruptible)settleTurn=finishAnimation;
   const tick=time=>{
     const progress=duration?clamp((time-start)/duration,0,1):1;
     preview={...turn,angle:from+(target-from)*(1-(1-progress)**3)};
@@ -712,22 +726,18 @@ function animate(turn,from,target,done){
       frame=requestAnimationFrame(tick);
       return;
     }
-    preview=null;
-    animating=false;
-    $('mode').disabled=false;
-    done?.();
-    render();
+    finishAnimation();
   };
   frame=requestAnimationFrame(tick);
 }
-function turnLayer(turn,from=0,undo=false) {
+function turnLayer(turn,from=0,undo=false,manual=false) {
   if(pacedWatch()){
     playWatchMove(turn,from);
     return;
   }
   if(animating||phase!=='cube'||card.open)return;
   if(racing()&&!timeStart)timeStart=performance.now();
-  animate(turn,from,turn.direction*quarter,()=>finish(moveCube(cube,turn),turn,undo));
+  animate(turn,from,turn.direction*quarter,()=>finish(moveCube(cube,turn),turn,undo),manual);
 }
 
 restore();
@@ -751,6 +761,7 @@ function showCampaign(){
     [watchPaused,lookForEdge,activeMove]=waiting;
   }
   tilt?.stop();
+  setLookMode(false);
   $('tilt-status').hidden=true;
   $('workshop').hidden=true;
   $('cube-game').hidden=true;
@@ -777,6 +788,10 @@ function orientScreen(){
   document.body.classList.toggle('portrait-only',portrait.matches);
   $('rotate-screen').hidden=!portrait.matches;
   tilt?.reset();
+  if(portrait.matches){
+    if(orbit){for(const id of [...orbit.points.keys()])endOrbit(id);}
+    if(gesture)cancelGesture({pointerId:gesture.id});
+  }
   if(portrait.matches&&card.open){
     reopenCard=true;
     card.close();
@@ -799,9 +814,17 @@ lock.onclick=async()=>{
 };
 tilt=createTilt($('tilt'),$('tilt-status'),{
   read:()=>pose,
-  write:next=>{pose=next;view.draw();},
+  write:next=>{pose=next;drawInput();},
   blocked:()=>Boolean(gesture||orbit)||animating||card.open||portrait.matches||$('cube-game').hidden,
 });
+const lookButton=$('look-view');
+let lookMode=false;
+function setLookMode(active){
+  lookMode=active;
+  lookButton.setAttribute('aria-pressed',String(active));
+  $('space').classList.toggle('look-mode',active);
+}
+lookButton.onclick=()=>setLookMode(!lookMode);
 $('home-view').onclick=()=>{
   pose={...homePose};
   tilt.reset();
@@ -815,8 +838,23 @@ $('goal').onclick=()=>{
     showMessage(item().title,lessonLabel(),item().rule,[['Back to the cube',()=>{canvas.focus();}]],'',goalPicture(index));
 };
 
+function drawInput(){
+  if(inputFrame)return;
+  inputFrame=requestAnimationFrame(()=>{
+    inputFrame=0;
+    view.draw();
+  });
+}
+
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || animating || orbit || (phase!=='cube'&&!pacedWatch()) || card.open) return;
+  if(event.button!==0&&event.button!==2)return;
+  settleTurn?.();
+  if(animating||orbit||card.open||(phase!=='cube'&&!pacedWatch()))return;
+  if(inputFrame){
+    cancelAnimationFrame(inputFrame);
+    inputFrame=0;
+    view.draw();
+  }
   const start = view.point(event);
   if(gesture){
     if(event.pointerType!=='touch'||gesture.type!=='touch')return;
@@ -828,50 +866,46 @@ canvas.addEventListener('pointerdown', event => {
     view.draw();
     return;
   }
-  gesture = { id: event.pointerId, type:event.pointerType, start, latest:start, sticker: view.pick(start), pose: { ...pose }, drag: null, travel: 0 };
+  const sticker=event.button===2||(lookMode&&!lookForEdge)?null:view.pick(start);
+  gesture = { id: event.pointerId, type:event.pointerType, start, latest:start, sticker, pose: { ...pose }, drag: null, travel: 0 };
   tilt.reset();
   canvas.setPointerCapture(event.pointerId);
 });
 
 function orbitCenter(points){
-  const [a,b]=points.values();
+  const [a,b=a]=points.values();
   return [(a[0]+b[0])/2,(a[1]+b[1])/2];
+}
+function orbitPose(origin,offset,speed){
+  return {yaw:origin.yaw-offset[0]*speed,pitch:boundPitch(origin.pitch+offset[1]*speed)};
 }
 function updateGesture(event) {
   if(orbit?.points.has(event.pointerId)){
     orbit.points.set(event.pointerId,view.point(event));
-    if(orbit.points.size===2){
-      const [dx,dy]=distance(orbitCenter(orbit.points),orbit.origin);
-      pose={yaw:orbit.pose.yaw-dx*.014,pitch:boundPitch(orbit.pose.pitch+dy*.014)};
-      view.draw();
-    }
+    pose=orbitPose(orbit.pose,distance(orbitCenter(orbit.points),orbit.origin),.015);
+    drawInput();
     return;
   }
   if (!gesture || gesture.id !== event.pointerId) return;
   gesture.latest=view.point(event);
   const offset = distance(gesture.latest, gesture.start);
-  const [dx, dy] = offset;
   if (!gesture.sticker) {
-    pose = {
-      yaw: gesture.pose.yaw - dx * .009,
-      pitch: boundPitch(gesture.pose.pitch + dy * .009),
-    };
+    pose=orbitPose(gesture.pose,offset,.013);
   } else {
     if(pacedWatch()&&(lookForEdge||watchPaused))return;
-    if (!gesture.drag && Math.hypot(...offset) > 8) gesture.drag = dragForSticker(gesture.sticker, offset);
+    if (!gesture.drag && Math.hypot(...offset) >= 7) gesture.drag = dragForSticker(gesture.sticker, offset);
     if (!gesture.drag) return;
-    const { turn, vector } = gesture.drag;
-    const length = Math.hypot(...vector);
-    const projection = dot(offset, vector) / length;
-    gesture.travel = clamp(projection / Math.max(32, length), 0, 1);
-    preview = { ...turn, angle: turn.direction * quarter * gesture.travel };
+    const { turn, vector, distance:fullTurn } = gesture.drag;
+    gesture.travel=clamp(dot(offset,vector)/fullTurn,-1,1);
+    preview={...turn,angle:turn.direction*quarter*gesture.travel,held:true};
   }
-  view.draw();
+  drawInput();
 }
 
 canvas.addEventListener('pointermove', updateGesture);
+canvas.addEventListener('contextmenu',event=>event.preventDefault());
 canvas.addEventListener('pointerup', event => {
-  if(orbit?.points.has(event.pointerId)){endOrbit(event.pointerId);return;}
+  if(orbit?.points.has(event.pointerId)){updateGesture(event);endOrbit(event.pointerId);return;}
   if (!gesture || gesture.id !== event.pointerId) return;
   updateGesture(event);
   const tap=lookForEdge&&Math.hypot(...distance(view.point(event),gesture.start))<10;
@@ -881,8 +915,8 @@ canvas.addEventListener('pointerup', event => {
   if (!sticker) save();
   if (!drag) return;
   const from = preview?.angle || 0;
-  if (travel >= .2) turnLayer(drag.turn, from);
-  else animate(drag.turn, from, 0);
+  if(Math.abs(travel)>=.30)turnLayer(travel>0?drag.turn:reverseTurn(drag.turn),from,false,true);
+  else animate(drag.turn,from,0,undefined,!pacedWatch());
 });
 
 function endOrbit(id){
@@ -891,6 +925,9 @@ function endOrbit(id){
     orbit=null;
     tilt.reset();
     save();
+  }else{
+    orbit.origin=orbitCenter(orbit.points);
+    orbit.pose={...pose};
   }
 }
 function cancelGesture(event) {
@@ -898,7 +935,7 @@ function cancelGesture(event) {
   if (!gesture || event.pointerId !== gesture.id) return;
   const turn = gesture.drag?.turn;
   gesture = null;
-  if (turn && preview) animate(turn, preview.angle, 0);
+  if (turn && preview) animate(turn,preview.angle,0,undefined,!pacedWatch());
   else save();
 }
 canvas.addEventListener('pointercancel', cancelGesture);
