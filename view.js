@@ -102,22 +102,26 @@ export class CubeView {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const { cube, pose, preview, guide } = this.read();
-    const { eye, project, size } = cameraFor(width, height, pose);
+    const { cube, pose, preview, guide, order=3, marks=[] } = this.read();
+    const camera = cameraFor(width, height, pose);
+    const { eye } = camera;
+    const project = point => camera.project(order===2?scale(point,1.42):point);
+    const size = camera.size;
     const stickerMap = new Map(cube.map(s => [s.p.join(',') + '|' + normalKey(s.n), s.face]));
     const polys = [];
     const cameraPosition = scale(eye, 12);
     for (const p of positions) {
+      if(order===2&&!p.every(Boolean))continue;
       const turning = preview && p[preview.axis] === preview.layer;
       const transform = v => turning ? rotate(v, preview.axis, preview.angle) : v;
       for (const side of sides) {
         const exterior = outside(p, side);
-        const cut = preview && side.normal[preview.axis] && p[preview.axis] + side.normal[preview.axis] >= -1
-          && p[preview.axis] + side.normal[preview.axis] <= 1
-          && (turning || p[preview.axis] + side.normal[preview.axis] === preview.layer);
+        const neighbor = preview ? p[preview.axis] + (order===2?2:1)*side.normal[preview.axis] : 2;
+        const cut = preview && neighbor!==p[preview.axis]&&Math.abs(neighbor)<=1
+          && (turning || neighbor === preview.layer);
         if (!exterior && !cut) continue;
         const normal = transform(side.normal);
-        const center = add(p, scale(side.normal, .495));
+        const center = add(order===2?scale(p,.5):p, scale(side.normal, .495));
         const worldCenter = transform(center);
         if (dot(normal, subtract(cameraPosition, worldCenter)) <= 0) continue;
         const coords = (x, y, forward = 0) => project(transform(
@@ -128,7 +132,7 @@ export class CubeView {
         const quad = square(.495, 0);
         const middle = coords(0, 0);
         polys.push({
-          depth: dot(worldCenter, eye), normal, quad, p, side, face, exterior,
+          depth: dot(worldCenter, eye), normal, quad, p, side, face, exterior, center:middle,
           sticker: face && square(.427, .004),
           horizontal: subtract(coords(1, 0), middle),
           vertical: subtract(coords(0, 1), middle),
@@ -169,17 +173,23 @@ export class CubeView {
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(255,255,255,.14)';
       ctx.stroke();
+      const marker=marks.find(mark=>mark.p.every((value,i)=>value===poly.p[i]));
+      if(marker&&!preview){
+        this.path(poly.sticker,.092);
+        ctx.lineWidth=2.5;
+        ctx.strokeStyle=marker.target?'#f9de8f':'#c5f5ff';
+        ctx.stroke();
+      }
       this.hits.push(poly);
     }
-    if (guide && !preview) this.drawGuide(guide, project, size);
+    if (guide && !preview) this.drawGuide(guide, size);
   }
 
-  drawGuide(turn, project, size) {
+  drawGuide(turn, size) {
     const { ctx } = this;
     const choices = this.hits.filter(hit => hit.p[turn.axis] === turn.layer && !hit.side.normal[turn.axis]);
     const candidates = choices.map(hit => {
-      const point = add(hit.p, scale(hit.side.normal, .503));
-      const from = project(point);
+      const from = hit.center;
       const across = cross(hit.side.normal, hit.side.right)[turn.axis];
       const down = cross(hit.side.normal, hit.side.down)[turn.axis];
       const tangent = scale(across ? hit.horizontal : hit.vertical, turn.direction * (across || down) * .15);

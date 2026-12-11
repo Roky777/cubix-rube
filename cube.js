@@ -24,8 +24,9 @@ export function rotate(vector, axis, angle) {
   return result;
 }
 
-export function solved() {
-  return Object.entries(faces).flatMap(([face, side]) => grid.flatMap(x => grid.map(y => ({
+export function solved(size=3) {
+  const coordinates = size===2 ? [-1,1] : grid;
+  return Object.entries(faces).flatMap(([face, side]) => coordinates.flatMap(x => coordinates.map(y => ({
     face, n: side.normal, p: add(side.normal, add(scale(side.right, x), scale(side.down, y))),
   }))));
 }
@@ -46,8 +47,12 @@ export function faceTurn(name, reverse = false) {
 export const reverseTurn = turn => ({ ...turn, direction: -turn.direction });
 
 export function isSolved(cube) {
-  const centers = new Map(cube.filter(s => dot(s.p, s.p) === 1).map(s => [s.n.join(','), s.face]));
-  return cube.every(s => centers.get(s.n.join(',')) === s.face);
+  const colors = new Map();
+  return cube.every(sticker=>{
+    const side=sticker.n.join(',');
+    if(!colors.has(side))colors.set(side,sticker.face);
+    return colors.get(side)===sticker.face;
+  });
 }
 
 export function scramble(count = 24, random = Math.random) {

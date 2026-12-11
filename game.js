@@ -1,307 +1,392 @@
-import { dot, faceTurn, faces, isSolved, isTurn, moveCube, reverseTurn, scramble, solved } from './cube.js';
-import { card, showActivity, showMessage } from './activity.js';
-import { games, learningCube, playMoves, setupForGame, stateKey } from './games.js';
+import { dot, faceTurn, faces, isSolved, isTurn, moveCube, reverseTurn } from './cube.js';
+import { card, patternRow, showMessage, turnWords } from './activity.js';
+import { faster, freshSetup, lessons, play, pocket, stateKey } from './pocket.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
 
-const $ = id => document.getElementById(id);
-const canvas = $('cube');
-const storageKey = 'cube-quest-games-v1';
-const freeKey = 'cube-quest-pocket-v1';
-const quarter = Math.PI / 2;
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
-const boundPitch = value => clamp(value, -1.47, 1.47);
-const distance = (a, b) => [a[0] - b[0], a[1] - b[1]];
-const formatTime = ms => (ms/1000).toFixed(1)+'s';
-const touchHelp = 'Swipe a layer. Drag outside the cube to look around.';
+const $=id=>document.getElementById(id);
+const canvas=$('cube');
+const storageKey='cube-quest-2x2-v1';
+const quarter=Math.PI/2;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+const boundPitch=value=>clamp(value,-1.47,1.47);
+const distance=(a,b)=>[a[0]-b[0],a[1]-b[1]];
+const formatTime=ms=>(ms/1000).toFixed(1)+'s';
+const validMove=move=>isTurn(move)&&move.layer!==0;
 
-let pose = { ...homePose };
-let initial = [];
-let turns = [];
-let cube = solved();
-let gesture = null;
-let preview = null;
-let frame = 0;
-let animating = false;
-let wasMixed = false;
-let mode = 'games';
-let gameIndex = 0;
-let phase = 'ready';
-let stage = 0;
-let guideOn = false;
-let guideRoute = new Map();
-let coachMessage = '';
-let completed = false;
-let times = [];
-let timeStart = 0;
-let timeEnd = 0;
-let leftTimer = false;
-let lastFree = null;
-let lastGame = null;
+let pose={...homePose}, initial=[], turns=[], cube=pocket();
+let gesture=null, preview=null, frame=0, animating=false, watchTask=0;
+let mode='learn', index=0, furthest=0, mastered=false, score=[];
+let phase='ready', course=null, routeMap=new Map(), activeMove=null, watchStep=0;
+let lessonSave=null, freeSave=null, practiceSave=null, assist=false, note='';
+let timeStart=0, timeEnd=0, interrupted=false;
 
-const currentGame = () => games[gameIndex];
-const validMoves = moves => Array.isArray(moves) && moves.every(isTurn);
-const validState = state => state && validMoves(state.initial) && validMoves(state.turns);
-const read = key => {
-  try { return JSON.parse(localStorage.getItem(key)); }
-  catch { return null; }
-};
-const write = (key,value) => {
-  try { localStorage.setItem(key,JSON.stringify(value)); }
-  catch {}
-};
-const snapshot = () => ({initial,turns,pose, phase,stage,guideOn,index:gameIndex});
-function loadState(state, arranging) {
-  initial=validState(state)?state.initial:[];
-  turns=validState(state)?state.turns:[];
-  cube=playMoves([...initial,...turns],arranging?learningCube():solved());
-  pose=Number.isFinite(state?.pose?.yaw)&&Number.isFinite(state?.pose?.pitch)
-    ? {yaw:state.pose.yaw%(2*Math.PI),pitch:boundPitch(state.pose.pitch)}
-    : {...homePose};
-  wasMixed=Boolean(initial.length);
+const item=()=>mode==='faster'?faster[index]:lessons[index];
+const learning=()=>mode==='learn'||mode==='faster';
+const lessonLabel=()=>mode==='faster'?'Faster trick '+(index+1)+' of '+faster.length:'2×2 · Game '+(index+1)+' of '+lessons.length;
+const routeAt=()=>routeMap.get(stateKey(cube));
+const guideTurn=()=>phase==='watch'?activeMove:phase==='cube'&&learning()&&assist?routeAt()?.move:null;
+
+function read() {
+  try{return JSON.parse(localStorage.getItem(storageKey));}catch{return null;}
 }
-
-function loadGame(state=null) {
-  const game=currentGame();
-  if (!state || state.index!==gameIndex || !validState(state) || !['ready','cube','won'].includes(state.phase)) {
-    state={initial:setupForGame(game),turns:[],phase:'ready',stage:0,guideOn:!game.solo&&!game.hideGuide,index:gameIndex};
-  }
-  loadState(state,true);
-  phase=state.phase;
-  guideOn=Boolean(state.guideOn);
-  stage=Number.isInteger(state.stage)?clamp(state.stage,0,game.stages?.length??0):0;
-  coachMessage='';
-  guideRoute=new Map();
-  let position=playMoves(initial);
-  game.route.forEach(move=>{
-    guideRoute.set(stateKey(position),move);
-    position=moveCube(position,move);
-  });
-}
-
-function restore() {
-  lastFree=read(freeKey);
-  const saved=read(storageKey);
-  if (!saved) {
-    loadGame();
-    return;
-  }
-  if (Number.isInteger(saved.index)&&games[saved.index])gameIndex=saved.index;
-  lastGame=saved.game;
-  completed=Boolean(saved.completed);
-  times=Array.isArray(saved.times)?saved.times.filter(n=>Number.isFinite(n)&&n>0):[];
-  if(saved.mode==='free') {
-    mode='free';
-    loadState(lastFree,false);
-    phase='cube';
-  } else loadGame(lastGame);
-}
-
+function snapshot() {return {index,initial,turns,pose,phase,assist};}
 function save() {
-  if(mode==='games')lastGame=snapshot();
-  if(mode==='free') {
-    lastFree=snapshot();
-    write(freeKey,lastFree);
+  if(mode==='learn'&&phase!=='watch')lessonSave=snapshot();
+  if(mode==='free')freeSave=snapshot();
+  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,freeSave,mastered,furthest,score,mode}));}catch{}
+}
+function setupState(setup, history=[], angle=homePose) {
+  initial=setup;
+  turns=history;
+  pose={...angle};
+  cube=play([...initial,...turns]);
+}
+function prepareMap() {
+  routeMap=new Map();
+  if(!course)return;
+  let state=play(initial);
+  for(const [step,move] of course.route.entries()){
+    routeMap.set(stateKey(state),{move,step});
+    state=moveCube(state,move);
   }
-  write(storageKey,{mode,index:gameIndex,game:lastGame,completed,times});
+}
+function validSave(state) {
+  return Array.isArray(state?.initial)&&state.initial.every(validMove)&&Array.isArray(state?.turns)&&state.turns.every(validMove);
+}
+function restore() {
+  const saved=read();
+  if(!saved)return;
+  mastered=Boolean(saved.mastered);
+  furthest=Number.isInteger(saved.furthest)?clamp(saved.furthest,0,lessons.length-1):0;
+  score=Array.isArray(saved.score)?saved.score.filter(ms=>Number.isFinite(ms)&&ms>0):[];
+  lessonSave=validSave(saved.lessonSave)&&lessons[saved.lessonSave.index]?saved.lessonSave:null;
+  freeSave=validSave(saved.freeSave)?saved.freeSave:null;
+  if(saved.mode==='free') {
+    mode='free'; phase='cube';
+    setupState(freeSave?.initial??[],freeSave?.turns??[]);
+  }else if(lessonSave){
+    index=lessonSave.index;
+    phase=['ready','cube','won'].includes(lessonSave.phase)?lessonSave.phase:'ready';
+    assist=Boolean(lessonSave.assist);
+    course=item().practice;
+    const p=lessonSave.pose;
+    setupState(lessonSave.initial,lessonSave.turns,Number.isFinite(p?.yaw)&&Number.isFinite(p?.pitch)
+      ? {yaw:p.yaw%(2*Math.PI),pitch:boundPitch(p.pitch)}:homePose);
+    prepareMap();
+  }
 }
 
-function guideMove() {
-  return mode==='games'&&phase==='cube'&&guideOn&&!currentGame().solo
-    ? guideRoute.get(stateKey(cube))
-    : null;
+function notation(move){
+  if(!move)return '';
+  const face=Object.keys(faces).find(name=>{
+    const turn=faceTurn(name);
+    return turn.axis===move.axis&&turn.layer===move.layer;
+  });
+  return face+(move.direction===faceTurn(face).direction?'':"'");
 }
-function updateClock() {
+function marks() {
+  if(!learning()||item().solo||(phase!=='cube'&&phase!=='watch'))return [];
+  const entry=item();
+  const markers=[];
+  if(entry.track){
+    const key=cube.filter(s=>entry.track.includes(s.face)).find(sticker=>{
+      const colors=cube.filter(s=>s.p.every((value,i)=>value===sticker.p[i])).map(s=>s.face);
+      return entry.track.split('').every(face=>colors.includes(face));
+    });
+    if(key)markers.push({p:key.p});
+  }
+  if(entry.markHome)markers.push({p:[1,-1,1],target:true});
+  return markers;
+}
+
+function stepTitle(step) {
+  const dataset=phase==='watch'?item().demo:course;
+  if(!dataset?.groups)return item().title;
+  let end=0;
+  for(const group of dataset.groups){
+    end+=group.sequence.split(' ').reduce((n,m)=>n+(m.endsWith('2')?2:1),0);
+    if(step<end)return group.name;
+  }
+  return item().title;
+}
+function updateClock(){
   if(mode!=='speed')return;
   const elapsed=timeEnd||(timeStart?performance.now()-timeStart:0);
   $('moves').textContent=formatTime(elapsed);
-  $('moves').setAttribute('aria-label',formatTime(elapsed));
 }
-function renderControls() {
-  const game=currentGame();
-  const inGames=mode==='games';
-  const text=turns.length===1?'1 turn':turns.length+' turns';
-  $('moves').hidden=mode!=='speed'&&!wasMixed&&!turns.length;
+function render() {
+  const inLesson=learning();
+  const progress=inLesson&&phase==='cube'?routeAt():null;
+  const move=guideTurn();
+  const label=phase==='watch'?'Watch':phase==='cube'?'Your turn':'';
+  $('moves').hidden=inLesson||mode==='free'&&!turns.length;
   if(mode==='speed')updateClock();
-  else {
-    $('moves').textContent=text;
-    $('moves').setAttribute('aria-label',text);
-  }
-  $('mode').textContent=inGames?'Free cube':'Games';
-  $('speed').hidden=!completed||mode==='speed';
+  else $('moves').textContent=turns.length===1?'1 turn':turns.length+' turns';
   $('mission').hidden=mode==='free';
-  $('level').textContent=inGames?'Game '+(gameIndex+1)+' of '+games.length:'Speed';
-  const objective=inGames ? game.stages?.[stage]?.name??game.title : 'Beat your time';
-  $('objective').textContent=objective;
-  $('instructions').textContent=coachMessage||(inGames?game.instruction:mode==='speed'
-    ? (timeStart ? 'Solve all six sides.' : 'Your first turn starts the clock.')
-    : touchHelp);
-  $('mix').textContent=inGames?(phase==='ready'?'Play':phase==='won'?'Next':'Glow'):mode==='speed'?'New mix':'Mix';
-  $('mix').hidden=inGames&&game.solo&&phase==='cube';
-  $('undo').hidden=mode==='speed'||inGames&&game.solo;
+  $('level').textContent=inLesson?lessonLabel()+(label?' · '+label:''):'Speed';
+  $('objective').textContent=inLesson?stepTitle(phase==='watch'?watchStep:progress?.step??0):'Beat your time';
+  const pattern=$('pattern-line');
+  pattern.hidden=!inLesson||!move;
+  if(inLesson&&move){
+    const token=notation(move);
+    pattern.replaceChildren(patternRow(token,0));
+  }
+  const explanation=inLesson?(phase==='watch'?'Watch the glowing turn.':item().tryText
+    ?? (item().together?'Use the trick for the step above.':assist?'Copy the trick on this new mix.':'Try the trick you just watched.'))
+    :mode==='speed'?(timeStart?'Solve all six sides.':'Your first turn starts the clock.')
+    :'Swipe a layer. Drag outside the cube to look around.';
+  $('instructions').textContent=note||explanation;
+  $('mix').textContent=inLesson
+    ?(phase==='ready'?(item().solo?'Play':'Watch'):phase==='watch'?'Skip demo':phase==='won'?'Next':'Help')
+    :mode==='speed'?'New mix':'Mix';
+  $('mix').hidden=inLesson&&item().solo&&phase==='cube';
+  $('undo').hidden=mode==='speed'||inLesson&&(item().solo||phase!=='cube');
   $('undo').disabled=!turns.length||animating||phase!=='cube';
-  $('reset').textContent=inGames?'Retry':'Reset';
-  $('reset').hidden=inGames&&phase!=='cube';
-  $('space').classList.toggle('has-mission',mode!=='free');
+  $('reset').textContent=inLesson?'Retry':'Reset';
+  $('reset').hidden=inLesson&&phase!=='cube';
+  view.draw();
 }
 
-function launchActivity() {
-  showActivity(currentGame(),gameIndex,()=>{
-    phase='cube';
-    save();
-    renderControls();
-    view.draw();
-    canvas.focus();
-  },()=>switchMode('free'));
+function cancel() {
+  const active=gesture;
+  gesture=null;
+  if(active&&canvas.hasPointerCapture(active.id))canvas.releasePointerCapture(active.id);
+  clearTimeout(watchTask);
+  cancelAnimationFrame(frame);
+  preview=null;
+  activeMove=null;
+  animating=false;
 }
-
-function showWin() {
-  if(gameIndex===games.length-1){
-    showMessage('You solved it!', 'Game '+games.length+' of '+games.length,
-      'Try a fresh mix on a real cube. Then see how much faster you can get.',
-      [['Speed',()=>switchMode('speed')],['Free cube',()=>switchMode('free')],['Play again',()=>beginGame(0)]]);
+function startLesson(lessonIndex, nextMode='learn') {
+  cancel();
+  mode=nextMode;
+  index=lessonIndex;
+  phase='ready';
+  course=null;
+  routeMap.clear();
+  assist=false;
+  note='';
+  practiceSave=null;
+  setupState(item().demo?.setup??[]);
+  save();
+  render();
+  introduce();
+}
+function introduce(){
+  const entry=item();
+  if(entry.solo){
+    showMessage(entry.title,lessonLabel(),entry.rule,[['Give me a mix',()=>startPractice()],['Review tricks',review]]);
     return;
   }
-  const lastMessage=[
-    'You lined up the colours with one slide.',
-    'You brought the last petal home.',
-    'The side colours match the cross underneath.',
-  ][gameIndex]??'Ready for the next game?';
-  showMessage('You got it!', 'Game '+(gameIndex+1)+' of '+games.length,lastMessage,
-    [['Next game',()=>beginGame(gameIndex+1)],['Free cube',()=>switchMode('free')]]);
+  showMessage(entry.title,lessonLabel(),entry.rule,[['Watch the trick',()=>watch()],['Menu',menu]],entry.pattern);
+}
+function watch(keepCurrent=false){
+  cancel();
+  const entry=item();
+  if(!entry.demo)return;
+  practiceSave=keepCurrent?snapshot():null;
+  phase='watch';
+  watchStep=0;
+  note='';
+  setupState(entry.demo.setup);
+  const epoch=entry;
+  const next=()=>{
+    if(phase!=='watch'||item()!==epoch)return;
+    const move=epoch.demo.route[watchStep];
+    if(!move){
+      activeMove=null;
+      render();
+      showMessage('See what changed?',lessonLabel(),epoch.payoff,
+        [['My turn',()=>startPractice(practiceSave)],['Watch again',()=>watchAgain()],['Menu',menu]]);
+      return;
+    }
+    activeMove=move;
+    note=turnWords[notation(move)][2]+'.';
+    render();
+    watchTask=setTimeout(()=>{
+      animate(move,0,move.direction*quarter,()=>{
+        cube=moveCube(cube,move);
+        watchStep++;
+        next();
+      });
+    },reduced.matches?290:360);
+  };
+  next();
+}
+function watchAgain(){
+  const prior=practiceSave;
+  watch();
+  practiceSave=prior;
+}
+function startPractice(prior=null){
+  const entry=item();
+  cancel();
+  practiceSave=null;
+  course=entry.practice;
+  phase='cube';
+  note='';
+  assist=prior?prior.assist:!entry.solo&&mode==='learn'&&index<=2;
+  setupState(prior?.initial??course?.setup??freshSetup(),prior?.turns??[],prior?.pose??homePose);
+  prepareMap();
+  save();
+  render();
+  canvas.focus();
 }
 
-function beginGame(index) {
-  clearInteraction();
-  mode='games';
-  gameIndex=index;
-  loadGame();
-  save();
-  renderControls();
-  view.draw();
-  launchActivity();
-}
-
-function switchMode(next) {
-  clearInteraction();
-  save();
-  mode=next;
-  coachMessage='';
-  if(next==='games')loadGame(lastGame);
-  else if(next==='speed')resetSpeed();
-  else {
-    loadState(lastFree,false);
-    phase='cube';
+function advance(){
+  if(mode==='faster'){
+    const more=index+1<faster.length;
+    showMessage(more?'Trick complete!':'Faster tricks complete',lessonLabel(),item().payoff,
+      [[more?'Next game':'Timed solve',()=>more?startLesson(index+1,'faster'):switchMode('speed')],['Menu',menu]]);
+    return;
   }
-  save();
-  renderControls();
-  view.draw();
-  if(next==='games'&&phase==='ready')launchActivity();
-  else if(next==='games'&&phase==='won')showWin();
+  if(!item().solo){
+    showMessage('You got it!',lessonLabel(),item().payoff,
+      [['Next game',()=>startLesson(index+1)],['Play again',()=>startPractice()],['Menu',menu]]);
+  }else{
+    showMessage('You solved a 2×2!',lessonLabel(),'Try a fresh mix on a real cube. When you’re ready, learn a few shorter tricks and race your own time.',
+      [['Faster tricks',()=>startLesson(0,'faster')],['Timed solve',()=>switchMode('speed')],['Menu',menu]]);
+  }
 }
-
-function finish(nextCube, turn, undo) {
-  cube = nextCube;
-  if (undo) turns.pop();
+function finish(nextCube,turn,undo){
+  cube=nextCube;
+  if(undo)turns.pop();
   else turns.push(turn);
+  note='';
   $('announcement').textContent='';
-  const game=currentGame();
-  if(mode==='games') {
-    while(stage<(game.stages?.length??0)&&game.stages[stage].goal(cube))stage++;
-    coachMessage=guideOn&&!game.solo&&!guideMove()&&!game.goal(cube)
-      ? 'Try Undo to get back to the glow.' : '';
-    if(game.goal(cube)) {
+  if(learning()){
+    const goal=course?.goal??isSolved;
+    const knownStep=routeAt()?.step;
+    const midGroup=item().group&&knownStep!==undefined&&knownStep%item().group!==0;
+    if(goal(cube)&&!midGroup){
       phase='won';
-      if(gameIndex===games.length-1)completed=true;
+      if(mode==='learn')furthest=Math.max(furthest,Math.min(index+1,lessons.length-1));
+      if(mode==='learn'&&item().solo)mastered=true;
       $('announcement').textContent='Game complete.';
       save();
-      showWin();
-    }
-  } else if(isSolved(cube)) {
+      advance();
+    }else if(assist&&!routeAt())note='You can Undo, or use Help to see the trick again.';
+  }else if(isSolved(cube)){
     $('announcement').textContent='Cube solved.';
     if(mode==='speed'&&timeStart&&!timeEnd)finishSpeed();
   }
   save();
 }
 
-function resetSpeed() {
-  initial=scramble();
-  turns=[];
-  cube=playMoves(initial);
+function review(){
+  const options=[
+    ['Keep playing',()=>{if(phase==='ready'&&learning())introduce();}],
+    ['First turns',()=>startLesson(0)],
+    [furthest>=3?'Four-turn drop':'Match a corner',()=>startLesson(Math.min(3,furthest))],
+  ];
+  if(furthest>=6)options.push(['Yellow homes',()=>startLesson(6)]);
+  if(furthest>=9)options.push(['Yellow up',()=>startLesson(9)]);
+  options.push(['Furthest game',()=>startLesson(furthest)]);
+  showMessage('Review a trick','2×2','Choose a trick to watch it again.',options);
+}
+function menu(){
+  if(mode==='speed'&&timeStart&&!timeEnd)interrupted=true;
+  const options=[
+    ['Keep playing',()=>{if(learning()&&phase==='ready')introduce();else if(learning()&&phase==='won')advance();}],
+    ['Review tricks',review],
+    mode==='free'?['2×2 games',resume]:['Free 2×2',()=>switchMode('free')],
+  ];
+  if(mastered)options.push(['Faster tricks',()=>startLesson(0,'faster')],['Timed solve',()=>switchMode('speed')]);
+  showMessage('Cube Quest','2×2','Choose what to play.',options);
+}
+function help(){
+  showMessage('See the trick again?',lessonLabel(),item().rule,
+    [['Watch again',()=>watch(true)],['Show next turn',()=>{
+      assist=true;
+      note=routeAt()?'Follow the glowing sticker.':'Undo to your last match, or use Retry.';
+      save();
+      render();
+    }],['Keep trying',()=>{}]],item().pattern);
+}
+
+function resume(){
+  const state=lessonSave;
+  if(!state){startLesson(0);return;}
+  cancel();
+  index=state.index;
+  mode='learn';
+  phase=state.phase;
+  assist=state.assist;
+  course=item().practice;
+  note='';
+  setupState(state.initial,state.turns,state.pose);
+  prepareMap();
+  save();
+  render();
+  if(phase==='ready')introduce();
+  else if(phase==='won')advance();
+}
+
+function switchMode(next){
+  cancel();
+  save();
+  mode=next;
   phase='cube';
-  wasMixed=true;
+  note='';
+  interrupted=false;
   timeStart=0;
   timeEnd=0;
-  leftTimer=false;
+  if(mode==='speed')setupState(freshSetup());
+  else setupState(freeSave?.initial??[],freeSave?.turns??[],freeSave?.pose??homePose);
+  save();
+  render();
 }
-
-function finishSpeed() {
+function mix(mixed) {
+  cancel();
+  phase='cube';
+  note='';
+  setupState(mixed?freshSetup():[]);
+  save();
+  render();
+}
+function finishSpeed(){
   timeEnd=performance.now()-timeStart;
-  if(!leftTimer)times=[timeEnd,...times].slice(0,25);
-  const fastest=times.length?' Best '+formatTime(Math.min(...times))+'.':'';
-  const detail=leftTimer?'The game was interrupted. This time is for practice.':'Solved in '+formatTime(timeEnd)+'.'+fastest;
+  if(!interrupted)score=[timeEnd,...score].slice(0,40);
   phase='won';
-  showMessage('Cube solved!', 'Speed',detail,
-    [['New mix',()=>switchMode('speed')],['Games',()=>switchMode('games')]]);
+  const detail=interrupted?'This mix counted as practice.':'Solved in '+formatTime(timeEnd)+'. Best '+formatTime(Math.min(...score))+'.';
+  showMessage('Cube solved!','2×2 Speed',detail,
+    [['New mix',()=>switchMode('speed')],['Faster tricks',()=>startLesson(0,'faster')],['Menu',menu]]);
 }
 
-function animate(turn, from, target, done) {
-  animating = true;
-  renderControls();
-  const start = performance.now();
-  const duration = reduced.matches ? 0 : target ? 165 : 120;
-  const tick = time => {
-    const progress = duration ? clamp((time - start) / duration, 0, 1) : 1;
-    const eased = 1 - (1 - progress) ** 3;
-    preview = { ...turn, angle: from + (target - from) * eased };
-    if (progress < 1) {
+function animate(turn,from,target,done){
+  animating=true;
+  const start=performance.now();
+  const duration=reduced.matches?0:(phase==='watch'?280:155);
+  const tick=time=>{
+    const progress=duration?clamp((time-start)/duration,0,1):1;
+    preview={...turn,angle:from+(target-from)*(1-(1-progress)**3)};
+    if(progress<1){
       view.draw();
-      frame = requestAnimationFrame(tick);
+      frame=requestAnimationFrame(tick);
       return;
     }
-    preview = null;
-    animating = false;
+    preview=null;
+    animating=false;
     done?.();
-    view.draw();
-    renderControls();
+    render();
   };
-  frame = requestAnimationFrame(tick);
+  frame=requestAnimationFrame(tick);
 }
-
-function turnLayer(turn, from = 0, undo = false) {
-  if (animating||phase!=='cube'||card.open) return;
+function turnLayer(turn,from=0,undo=false) {
+  if(animating||phase!=='cube'||card.open)return;
   if(mode==='speed'&&!timeStart)timeStart=performance.now();
-  animate(turn, from, turn.direction * quarter, () => finish(moveCube(cube, turn), turn, undo));
-}
-
-function clearInteraction() {
-  const active=gesture;
-  gesture = null;
-  if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id);
-  preview = null;
-  animating = false;
-  cancelAnimationFrame(frame);
-}
-
-function newFreeCube(mixed) {
-  clearInteraction();
-  initial = mixed ? scramble() : [];
-  turns = [];
-  wasMixed = mixed;
-  if (!mixed) pose = { ...homePose };
-  cube = initial.reduce(moveCube, solved());
-  save();
-  view.draw();
-  renderControls();
-  $('announcement').textContent = mixed ? 'Cube mixed.' : 'Cube reset.';
+  animate(turn,from,turn.direction*quarter,()=>finish(moveCube(cube,turn),turn,undo));
 }
 
 restore();
-const view = new CubeView(canvas, () => ({ cube, pose, preview, guide:guideMove() }));
-renderControls();
-view.draw();
-if(mode==='games'&&phase==='ready')launchActivity();
-else if(mode==='games'&&phase==='won')showWin();
+const view=new CubeView(canvas,()=>({cube,pose,preview,guide:guideTurn(),order:2,marks:marks()}));
+if(mode==='learn'&&!lessonSave)startLesson(0);
+else {
+  render();
+  if(mode==='learn'&&phase==='ready')introduce();
+  if(mode==='learn'&&phase==='won')advance();
+}
 
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || animating || gesture || phase!=='cube' || card.open) return;
@@ -370,40 +455,33 @@ canvas.addEventListener('keydown', event => {
   save();
 });
 
-$('mode').onclick=()=>switchMode(mode==='games'?'free':'games');
-$('speed').onclick=()=>switchMode('speed');
-$('mix').onclick=()=>{
-  if(mode==='free')newFreeCube(true);
-  else if(mode==='speed')switchMode('speed');
-  else if(phase==='ready')launchActivity();
-  else if(phase==='won')showWin();
-  else {
-    guideOn=true;
-    pose={...homePose};
-    coachMessage=guideMove()?'Follow the glowing swipe.':'Try Undo to get back to the glow.';
-    save();
-    renderControls();
-    view.draw();
-    canvas.focus();
+$('mode').onclick=()=>{
+  if(phase==='watch'){
+    clearTimeout(watchTask);
+    cancelAnimationFrame(frame);
+    startPractice(practiceSave);
   }
+  menu();
+};
+$('mix').onclick=()=>{
+  if(mode==='free')mix(true);
+  else if(mode==='speed')switchMode('speed');
+  else if(phase==='watch')startPractice(practiceSave);
+  else if(phase==='ready')introduce();
+  else if(phase==='won')advance();
+  else help();
 };
 $('reset').onclick=()=>{
-  if(mode==='free')newFreeCube(false);
+  if(mode==='free')mix(false);
   else if(mode==='speed')switchMode('speed');
-  else {
-    clearInteraction();
-    loadGame({...snapshot(),turns:[],phase:'cube',stage:0,pose:homePose});
-    save();
-    renderControls();
-    view.draw();
-  }
+  else startPractice(item().solo?{initial,turns:[],assist:false}:null);
 };
 $('undo').onclick=()=>{
-  if (!gesture&&turns.length&&!$('undo').hidden)turnLayer(reverseTurn(turns.at(-1)),0,true);
+  if(!gesture&&turns.length&&!$('undo').hidden)turnLayer(reverseTurn(turns.at(-1)),0,true);
 };
 card.addEventListener('cancel',event=>event.preventDefault());
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&mode==='speed'&&timeStart&&!timeEnd)leftTimer=true;
+  if(document.hidden&&mode==='speed'&&timeStart&&!timeEnd)interrupted=true;
 });
 setInterval(updateClock,100);
-window.addEventListener('pagehide', save);
+window.addEventListener('pagehide',save);

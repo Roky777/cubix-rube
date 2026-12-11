@@ -142,3 +142,20 @@ canvas:active { cursor: grabbing }
   .mission h2 { font-size: 1rem }
   #game-card { margin: auto max(16px, env(safe-area-inset-right)) auto auto }
 }
+
+#title small { color: #b9dbeb; font-size: .70em; padding-left: 3px }
+.recipe { display:flex; flex-wrap:wrap; gap:4px; align-items:center }
+.recipe-move {
+  display:inline-grid; place-items:center; min-width:43px; min-height:43px; padding:3px;
+  background:#19232d; color:#d7e7ed; border:1px solid #455562; border-radius:7px;
+}
+.recipe-move b { font-size:1.05rem; line-height:1 }
+.recipe-move small { font-size:.64rem }
+.recipe-move.active { background:#e5f6f8; color:#132430; border-color:#fff }
+#pattern-line .recipe { justify-content:center; max-width:350px; margin:5px auto 0 }
+#pattern-line .recipe-move { min-width:38px; min-height:34px }
+#game-card #card-actions { gap:7px }
+#game-card p { margin-bottom:10px }
+@media (orientation:landscape) and (max-height:560px) {
+  #pattern-line .recipe { justify-content:flex-start }
+}

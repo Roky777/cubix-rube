@@ -12,15 +12,14 @@
 <body>
   <main class="game" aria-labelledby="title">
     <header class="hud">
-      <h1 id="title">Cube Quest</h1>
+      <h1 id="title">Cube Quest <small>2×2</small></h1>
       <div class="hud-actions">
         <span id="moves" aria-label="0 turns" hidden></span>
-        <button type="button" id="mode">Free cube</button>
-        <button type="button" id="speed" hidden>Speed</button>
+        <button type="button" id="mode">Menu</button>
       </div>
     </header>
     <div id="space" class="space">
-      <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2></div>
+      <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2><div id="pattern-line" hidden></div></div>
       <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions keyboard-help"></canvas>
     </div>
     <footer class="controls">
