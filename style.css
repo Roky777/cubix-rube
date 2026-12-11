@@ -341,3 +341,19 @@ canvas:active { cursor: grabbing }
 .toy-tracks .toy-token { width:100%; max-width:58px; justify-self:center; }
 .toy-tracks .toy-token.station .toy-sprite { width:min(90%,43px); }
 .toy-tracks .toy-rail.arrived { border-color:#e8b875; box-shadow:inset 0 0 14px #e4b76d40 }
+
+.goal-picture {
+  display:grid; gap:9px; padding:11px 12px; margin:8px 0;
+  background:#141d26; border:1px solid #586b7d; border-radius:12px;
+}
+#game-card .goal-description { margin:0; font-size:.9rem }
+.goal-faces { display:flex; gap:14px; justify-content:center }
+.goal-figure { display:grid; justify-items:center; gap:4px }
+.goal-grid {
+  display:grid; grid-template-columns:repeat(3,1fr); gap:2px;
+  width:63px; aspect-ratio:1; padding:3px; border-radius:6px; background:#0d1116;
+}
+.goal-sticker { background:#46505c; border-radius:2px }
+.goal-side { color:#c3dae3; font-size:.72rem }
+
+#step-progress { margin:4px 0 0; font-size:.88rem; color:#e3eaf0; font-variant-numeric:tabular-nums }

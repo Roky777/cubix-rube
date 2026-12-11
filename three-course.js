@@ -1,4 +1,4 @@
-import { isSolved } from './cube.js';
+import { isSolved, rotate } from './cube.js';
 import { playMoves } from './games.js';
 import { inverse, parse } from './pocket.js';
 
@@ -29,17 +29,21 @@ const cornerSwap="R' F R' B2 R F' R' B2 R2 U'";
 const edgeLeft="F2 U L R' F2 L' R U F2";
 const edgeRight="F2 U' L R' F2 L' R U' F2";
 
-const ticket=(prompt)=>({kind:'key',prompt});
-const train=(prompt)=>({kind:'train',prompt});
-const gate=(prompt)=>({kind:'gate',prompt});
-const lamp=(prompt)=>({kind:'lamp',prompt});
-const seats=(prompt)=>({kind:'swap',prompt});
 function scenario(name,clue,solution,goal,end=[],pattern=''){
   const route=parse(solution);
   return {name,clue,route,setup:[...end,...inverse(route)],goal,pattern};
 }
-function stage(goal,keyText,rule,payoff,toy,cases,extra={}){
-  return {goal,title:keyText,rule,payoff,toy,demo:cases[0],practice:cases[0],cases,...extra};
+function rotateTurn(turn){
+  const axis=[0,0,0];
+  axis[turn.axis]=1;
+  const normal=rotate(axis,1,-Math.PI/2).map(v=>Math.round(v)||0);
+  const next=normal.findIndex(Boolean);
+  return {axis:next,layer:turn.layer*normal[next],direction:turn.direction*normal[next]};
+}
+function stage(goal,keyText,rule,payoff,cases,extra={}){
+  const example=cases[0];
+  const demo={...example,setup:example.setup.map(rotateTurn),route:example.route.map(rotateTurn),pattern:''};
+  return {goal,title:keyText,rule,payoff,demo,practice:example,cases,...extra};
 }
 const dCase=(name,clue,solution)=>scenario(name,clue,solution,daisy,parse(flower));
 const d1=dCase('One white petal','Slide the last white petal up beside the yellow centre.',"F'");
@@ -115,22 +119,23 @@ const lastEdges=[
 
 const protect={showWhite:true,protectWhite:true};
 export const milestones=[
-  stage(daisy,'Make a daisy','Only white edges count. Keep the yellow centre up.',
-    'Four white edges surround the yellow centre.',ticket('An edge has two colours, like a ticket with two marks. Find the white edges and bring them to the yellow centre.'),[d1,d2,d3]),
+  stage(daisy,'Make a daisy','Find the white pieces with two colours. Move them beside the yellow centre.',
+    'Four white edges surround the yellow centre.',[d1,d2,d3],
+    {demo:dCase('Lift a white edge','Find the edge with two colours. Watch it land beside yellow.','R')}),
   stage(whiteCross,'Make the white cross','Match the side colour of each petal, then turn that face twice.',
-    'The white cross is underneath. All four of its edges match the side centres.',train('Match a petal to its station colour. How can you send it underneath without losing that match?'),[c1,c2]),
+    'The white cross is underneath. All four of its edges match the side centres.',[c1,c2]),
   stage(whiteLayer,'Fit the white corners','A corner has three colours. Match its home before you move it down.',
-    'Four white corners and the white cross are in place. The bottom row on each side matches its centre.',ticket('The corner needs the white floor and two matching side colours. Find the corner that belongs in the gap.'),[w1,w2,w3],{showWhite:true}),
+    'Four white corners and the white cross are in place. The bottom row on each side matches its centre.',[w1,w2,w3],{showWhite:true}),
   stage(twoLayers,'Build the middle layer','Choose a top edge without yellow. Match the front colour and choose left or right.',
-    'Both bottom layers are solved. The white layer stayed together.',gate('Make room, move an edge into its spot, then put the white layer back.'),[m1,m2,m3],protect),
+    'Both bottom layers are solved. The white layer stayed together.',[m1,m2,m3],protect),
   stage(topCross,'Make the yellow cross','Look only at the four edge spots. Find a dot, a line or an L.',
-    'All four yellow edge stickers face up. They can be in different side positions.',lamp('Find the four edge lights on the cube. Turn them up to make a cross.'),yellowCross,protect),
+    'All four yellow edge stickers face up. They can be in different side positions.',yellowCross,protect),
   stage(topFace,'Turn yellow corners up','Count the yellow corners pointing up, then look at the side-facing ones.',
-    'Every yellow sticker faces up. Look around the sides to see which pieces still have to move.',lamp('Make all four corner lights face up. You will match their homes next.'),yellowFace,protect),
+    'Every yellow sticker faces up. Look around the sides to see which pieces still have to move.',yellowFace,protect),
   stage(cornersHome,'Put yellow corners in place','Look for corners whose side stickers match their centres.',
-    'The yellow corners match both of their side colours. Only edges can still be out of place.',seats('The seats have two side colours. Find which yellow corners are already in their correct seats.'),yellowHomes,protect),
+    'The yellow corners match both of their side colours. Only edges can still be out of place.',yellowHomes,protect),
   stage(isSolved,'Put yellow edges in place','Find a completed side if you have one. Keep it at the back while the other edges move.',
-    'All six faces are solved. The yellow corners and the two lower layers are still in place.',seats('Move each yellow edge to its matching side without moving the corners out of their homes.'),lastEdges,protect),
+    'All six faces are solved. The yellow corners and the two lower layers are still in place.',lastEdges,protect),
 ];
 
 const rehearsalSetup="F' D' B' L U' L' U' R' F R' D' R B' R D' R F U' L' F' R' U' F' U";
@@ -160,6 +165,28 @@ export const threeLessons=[
   {title:'Solve a fresh 3×3',rule:'Start with a daisy, then use the eight steps you practised.',
     tryText:'Your own solve. Take as much time as you need.',solo:true},
 ];
+
+export function progressForStep(cube,step){
+  if(step===0)return [cube.filter(s=>s.face==='U'&&s.n[1]===1&&edge(s.p)).length,'white petals'];
+  if(step===4)return [upCount(cube,edge),'yellow edges up'];
+  if(step===5)return [upCount(cube,corner),'yellow corners up'];
+  const config={
+    1:[-1,edge,'white edges matched'],
+    2:[-1,corner,'white corners in place'],
+    3:[0,edge,'middle edges matched'],
+    6:[1,corner,'yellow corners matched'],
+    7:[1,edge,'yellow edges matched'],
+  }[step];
+  if(!config)return [0,''];
+  const [layer,kind,label]=config;
+  const groups=new Map();
+  for(const sticker of cube){
+    if(sticker.p[1]!==layer||!kind(sticker.p))continue;
+    const slot=key(sticker.p);
+    groups.set(slot,(groups.get(slot)??true)&&matches(sticker));
+  }
+  return [[...groups.values()].filter(Boolean).length,label];
+}
 
 export function focusedStickers(cube,step){
   const whiteEdges=new Set();

@@ -1,10 +1,11 @@
 import { dot, faceTurn, faces, isSolved, isTurn, moveCube, reverseTurn, scramble } from './cube.js';
 import { card, patternRow, showMessage, turnWords } from './activity.js';
+import { earlyPlan, goalPicture } from './coach.js';
 import { playToy } from './discovery.js';
 import { learningCube } from './games.js';
 import { faster, freshSetup, inspectWhiteLayer, lessons, play, pocket, stateKey } from './pocket.js';
 import { smallToys } from './transfer.js';
-import { focusedStickers, milestones, threeLessons } from './three-course.js';
+import { focusedStickers, milestones, progressForStep, threeLessons } from './three-course.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
 import { createWorkshop } from './workshop.js';
 
@@ -24,6 +25,7 @@ let mode='three', index=0, furthest=0, mastered=false, score=[];
 let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
 let phase='ready', course=null, routeMap=new Map(), activeMove=null, watchStep=0;
+let earlyGuidance=new Map();
 let lessonSave=null, freeSave=null, practiceSave=null, assist=false, note='';
 let timeStart=0, timeEnd=0, interrupted=false;
 
@@ -43,7 +45,8 @@ const caseFor=()=>item().cases?.[caseIndex]??item().practice;
 const base=()=>order()===3?learningCube():pocket();
 const fresh=()=>order()===3?scramble():freshSetup();
 const routeAt=()=>routeMap.get(stateKey(cube));
-const guideTurn=()=>phase==='watch'?activeMove:phase==='cube'&&learning()&&assist?routeAt()?.move:null;
+const teachingStep=()=>mode==='three'&&index<milestones.length;
+const guideTurn=()=>phase==='watch'?activeMove:phase==='cube'&&learning()&&assist?moveAdvice()?.move:null;
 
 function read() {
   try{return JSON.parse(localStorage.getItem(storageKey));}catch{return null;}
@@ -53,7 +56,7 @@ function save() {
   if(mode==='learn'&&phase!=='watch')lessonSave=snapshot();
   if(mode==='three'&&phase!=='watch')lastThree=snapshot();
   if(mode==='free')freeSave=snapshot();
-  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,furthestThree,score,threeScore,mode,layerLessons:2,eightSteps:1}));}catch{}
+  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,furthestThree,score,threeScore,mode,layerLessons:2,eightSteps:1,directLessons:1}));}catch{}
 }
 function setupState(setup, history=[], angle=homePose) {
   initial=setup;
@@ -63,12 +66,32 @@ function setupState(setup, history=[], angle=homePose) {
 }
 function prepareMap() {
   routeMap=new Map();
+  earlyGuidance=new Map();
   if(!course)return;
   let state=play(initial,base());
   for(const [step,move] of course.route.entries()){
     routeMap.set(stateKey(state),{move,step});
     state=moveCube(state,move);
   }
+}
+function moveAdvice(){
+  if(mode!=='three'||index>1)return routeAt();
+  const key=stateKey(cube);
+  if(earlyGuidance.has(key))return earlyGuidance.get(key)??routeAt();
+  const plan=earlyPlan(cube,index);
+  earlyGuidance.set(key,null);
+  if(!plan)return routeAt();
+  let position=cube;
+  let target=plan.target;
+  for(const move of plan.route){
+    const clue=move.axis===1
+      ?(index===0?'Slide the top to make room.':'Line up the edge with its centre.')
+      :(index===0?'Bring the marked white edge up.':'Turn the matching side to send its edge underneath.');
+    earlyGuidance.set(stateKey(position),{move,target,clue});
+    position=moveCube(position,move);
+    if(target)target=moveCube([target],move)[0];
+  }
+  return earlyGuidance.get(key)??routeAt();
 }
 function validSave(state,three=false) {
   const validMove=move=>isTurn(move)&&(three||move.layer!==0);
@@ -92,16 +115,17 @@ function restore() {
   furthestThree=!newPath&&Number.isInteger(saved.furthestThree)?clamp(saved.furthestThree,0,threeLessons.length-1):0;
   freeSave=validSave(saved.freeSave)?saved.freeSave:null;
   if(newPath)return;
-  if(saved.mode==='free') {
+  if(saved.directLessons===1&&saved.mode==='free') {
     mode='free'; phase='cube';
     setupState(freeSave?.initial??[],freeSave?.turns??[]);
   }else{
-    if(saved.mode==='learn'&&lessonSave)mode='learn';
+    if(saved.directLessons===1&&saved.mode==='learn'&&lessonSave)mode='learn';
     const prior=mode==='three'?lastThree:lessonSave;
     if(!prior)return;
     index=prior.index;
     caseIndex=Number.isInteger(prior.caseIndex)?clamp(prior.caseIndex,0,(item().cases?.length??1)-1):0;
     phase=['ready','cube','won'].includes(prior.phase)?prior.phase:'ready';
+    if(saved.directLessons!==1&&index===0&&caseIndex===0&&phase==='cube'&&!prior.turns.length)phase='ready';
     assist=Boolean(prior.assist);
     transferPrompt=prior.transferPrompt??'';
     course=caseFor();
@@ -125,12 +149,12 @@ function marks() {
   if(!learning()||item().solo||(phase!=='cube'&&phase!=='watch'))return [];
   const entry=item();
   const markers=[];
+  const target=phase==='cube'&&assist&&teachingStep()&&moveAdvice()?.target;
+  if(target)markers.push({p:target.p,n:target.n});
   if(mode==='three'&&index===0){
     const missing=cube.filter(s=>s.face==='U'&&s.p.filter(Boolean).length===2&&s.n[1]!==1);
     if(missing.length===1)markers.push({p:missing[0].p,n:missing[0].n});
   }
-  if(mode==='three'&&index===1&&caseIndex===0&&!turns.length)
-    markers.push({p:[0,1,1],n:[0,0,1]});
   if(entry.track){
     const key=cube.filter(s=>entry.track.includes(s.face)).find(sticker=>{
       const colors=cube.filter(s=>s.p.every((value,i)=>value===sticker.p[i])).map(s=>s.face);
@@ -213,6 +237,13 @@ function render() {
   $('mission').hidden=mode==='free';
   $('level').textContent=inLesson?lessonLabel()+(label?' · '+label:''):'Speed';
   $('objective').textContent=inLesson?stepTitle(phase==='watch'?watchStep:progress?.step??0):'Beat your time';
+  $('goal').hidden=!teachingStep()||phase!=='cube';
+  const check=$('step-progress');
+  check.hidden=!teachingStep()||!['watch','cube'].includes(phase);
+  if(!check.hidden){
+    const [count,label]=progressForStep(cube,index);
+    check.textContent=count+' / 4 '+label;
+  }
   const pattern=$('pattern-line');
   pattern.hidden=!inLesson||!move;
   if(inLesson&&move){
@@ -223,7 +254,8 @@ function render() {
     ?? (item().together?'Use the trick for the step above.':assist?'Copy the trick on this new mix.':'Try the trick you just watched.'))
     :racing()?(timeStart?'Solve all six sides.':'Your first turn starts the clock.')
     :'Swipe a layer. Drag outside the cube to look around.';
-  $('instructions').textContent=note||(phase==='cube'&&transferPrompt)||explanation;
+  const coached=focusedTask&&assist&&moveAdvice()?.clue;
+  $('instructions').textContent=note||coached||(phase==='cube'&&transferPrompt)||explanation;
   $('mix').textContent=inLesson
     ?(phase==='ready'?(item().solo?'Play':'Watch'):phase==='watch'?'Skip demo':phase==='won'?'Next':'Help')
     :racing()?'New mix':'Mix';
@@ -267,27 +299,9 @@ function startLesson(lessonIndex, nextMode='learn') {
 }
 function introduce(){
   const entry=item();
-  if(mode==='three'&&entry.cases){
-    if(index===1){
-      playToy('train',1,'',()=>{
-        card.close();
-        startPractice();
-        note='Swipe the outlined sticker left, like the train.';
-        render();
-      },menu,{direct:true,fixed:true,offset:3});
-      return;
-    }
-    if(index>1&&entry.toy){
-      const {kind,prompt}=entry.toy;
-      playToy(kind,index,prompt,()=>{
-        card.close();
-        startPractice();
-        note=prompt;
-        render();
-      },menu,{direct:true,buttonLabel:'Use it on the cube',triple:index===2,one:index===4});
-      return;
-    }
-    startPractice();
+  if(teachingStep()){
+    showMessage(entry.title,lessonLabel(),entry.rule,
+      [['Watch the cube',()=>watch()],['Try the case',()=>startPractice()],['Menu',menu]],'',goalPicture(index));
     return;
   }
   const toy=entry.toy||(mode==='learn'&&smallToys[entry.title]);
@@ -347,7 +361,8 @@ function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
       activeMove=null;
       render();
       showMessage('See what changed?',lessonLabel(),example.payoff??epoch.payoff,
-        [['My turn',()=>startPractice(practiceSave)],['Watch again',()=>watch(false,example,practiceSave)],['Menu',menu]]);
+        [['My turn',()=>startPractice(practiceSave)],['Watch again',()=>watch(false,example,practiceSave)],['Menu',menu]],
+        '',teachingStep()?goalPicture(index):null);
       return;
     }
     activeMove=move;
@@ -391,7 +406,8 @@ function advance(){
     const nextCase=caseIndex+1<(item().cases?.length??1);
     if(nextCase){
       showMessage('Case complete!',lessonLabel(),item().payoff,
-        [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Menu',menu]]);
+        [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Menu',menu]],
+        '',teachingStep()?goalPicture(index):null);
       return;
     }
     const label=index===milestones.length-1?'Practise a full solve':index===milestones.length?'Try a fresh mix':'Next step';
@@ -432,7 +448,7 @@ function finish(nextCube,turn,undo){
       $('announcement').textContent='Game complete.';
       save();
       advance();
-    }else if(assist&&!routeAt())note='You can Undo, or use Help to see the trick again.';
+    }else if(assist&&!moveAdvice())note='Undo or retry to get back to the shown case.';
     else if(transferPrompt&&turns.length===2&&!assist)note='Look at what changed. Help can show how the same idea works here.';
   }else if(isSolved(cube)){
     $('announcement').textContent='Cube solved.';
@@ -482,15 +498,24 @@ function menu(){
   showMessage('Cube Quest',order()+'×'+order(),'Choose what to play.',options);
 }
 function help(){
-  const routes=[['Watch again',()=>watch(true)],['Show next turn',()=>{
+  const routes=[['Watch this case',()=>watch(true)],['Guide my moves',()=>{
       assist=true;
-      note=routeAt()?'Follow the glowing sticker.':'Undo to your last match, or use Retry.';
+      const advice=moveAdvice();
+      note=advice?(advice.clue??'Follow the glowing sticker.'):'Undo to your last match, or use Retry.';
       save();
       render();
     }],['Keep trying',()=>{}]];
   if(item().protectWhite&&!inspectWhiteLayer(cube).layer)
     routes.splice(2,0,['Restore white',restoreWhite]);
-  showMessage('See the trick for this case',lessonLabel(),course?.clue??item().rule,routes,course?.pattern??item().pattern);
+  if(teachingStep()&&index>1&&!routeAt())
+    routes.splice(1,0,['Restart with help',()=>{
+      startPractice();
+      assist=true;
+      save();
+      render();
+    }]);
+  showMessage('Help with this case',lessonLabel(),course?.clue??item().rule,routes,course?.pattern??item().pattern,
+    teachingStep()?goalPicture(index):null);
 }
 function restoreWhite(){
   let position=play(initial,base());
@@ -593,7 +618,7 @@ function turnLayer(turn,from=0,undo=false) {
 restore();
 const view=new CubeView(canvas,()=>({
   cube,pose,preview,guide:guideTurn(),order:order(),marks:marks(),
-  stickerFocus:mode==='three'&&index<milestones.length&&['cube','watch'].includes(phase)
+  stickerFocus:mode==='three'&&index<milestones.length&&['ready','cube','watch'].includes(phase)
     ? focusedStickers(cube,index):null,
 }));
 function showCube(){
@@ -601,25 +626,21 @@ function showCube(){
   $('cube-game').hidden=false;
   document.title='Cube Quest';
 }
-const workshop=createWorkshop(replay=>{
+const workshop=createWorkshop(()=>{
   showCube();
-  if(replay)resumeThree();
-  else {
-    startLesson(0,'three');
-    note='Same swipe. Lift the outlined white petal up.';
-    render();
-  }
+  resumeThree();
 });
-if(workshop.needsPractice)workshop.enter();
-else{
-  showCube();
-  if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
-  else {
-    render();
-    if(learning()&&phase==='ready')introduce();
-    if(learning()&&phase==='won')advance();
-  }
+showCube();
+if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
+else {
+  render();
+  if(learning()&&phase==='ready')introduce();
+  if(learning()&&phase==='won')advance();
 }
+$('goal').onclick=()=>{
+  if(teachingStep()&&phase==='cube')
+    showMessage(item().title,lessonLabel(),item().rule,[['Back to the cube',()=>{canvas.focus();}]],'',goalPicture(index));
+};
 
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0 || animating || gesture || phase!=='cube' || card.open) return;
