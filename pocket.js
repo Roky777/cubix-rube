@@ -27,8 +27,8 @@ export function inspectWhiteLayer(cube){
   const white=cube.filter(s=>s.n[1]===-1).map(s=>s.face);
   const sides=[[2,1],[0,1],[2,-1],[0,-1]].map(([axis,sign])=>
     cube.filter(s=>s.p[1]===-1&&s.n[axis]===sign).map(s=>s.face));
-  const face=white.length===4&&white.every(color=>color==='U');
-  return {white,sides,face,layer:face&&sides.every(([a,b])=>a===b)};
+  const face=(white.length===4||white.length===9)&&white.every(color=>color==='U');
+  return {white,sides,face,layer:face&&sides.every(row=>row.every(color=>color===row[0]))};
 }
 const topInPlace=cube=>bottom(cube)&&cube.every(s=>colorByCorner.get(s.p.join(',')).includes(s.face));
 const topYellow=cube=>cube.every(s=>s.n[1]!==1||s.face==='D');
@@ -81,7 +81,7 @@ const lesson=(title,rule,payoff,demo,practice,extra={})=>({title,rule,payoff,dem
 
 export const lessons = [
   lesson('Turn one layer','Watch the top row slide while the bottom stays still.','One swipe turns one layer.',
-    fromGoal("U'"),fromGoal('R'),{tryText:'Swipe the glowing sticker.'}),
+    fromGoal("U'"),fromGoal('U'),{tryText:'Line up the top while the bottom stays put.'}),
   lesson('Three colours travel together','Look at the white, green and orange corner. Its three stickers move as one piece.','You can follow the same corner by all three colours.',
     fromGoal("R' R"),fromGoal('F'),{track:'UFL',tryText:'Follow the glowing corner as it turns.'}),
   lesson('Make a home for a corner','A white corner belongs between its two side colours. Slide it above that home first.','Now the corner is upstairs, right above the empty spot.',
