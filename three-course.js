@@ -50,8 +50,14 @@ const d1=dCase('One white petal','Slide the last white petal up beside the yello
 const d2=dCase('Petal underneath','Drag beside the cube to peek underneath. Find the missing petal.','R2');
 const d3=dCase('Clear a petal spot','Look for an open spot. Slide the top if a petal is already in the way.','F2 R U B');
 
-const c1=scenario('Match a petal','Line up its other colour with the centre. Turn that face twice.','U '+flower,whiteCross);
+const c1=scenario('Match all four petals','Match one petal and send it underneath. Repeat for the other three.','U '+flower,whiteCross);
 const c2=scenario('Try from another side','Park all four white edges underneath their matching colours.','U2 '+yaw(flower,1),whiteCross);
+const singlePetal={
+  ...c1,name:'Send one petal down',clue:'Match one petal to its side centre. Turn that side twice.',
+  route:c1.route.slice(0,3),
+  goal:cube=>progressForStep(cube,1)[0]>=1,
+  payoff:'One white edge is underneath, with both colours matched.',
+};
 
 const w1=scenario('Corner on the right','Find the corner’s home using all three colours. Bring the corner down into it.',dropRight,whiteLayer,[],dropRight);
 const w2=scenario('Corner on the left','The corner comes in from the other side. Check the two side colours when it lands.',dropLeft,whiteLayer,[],dropLeft);
@@ -123,7 +129,7 @@ export const milestones=[
     'Four white edges surround the yellow centre.',[d1,d2,d3],
     {demo:dCase('Lift a white edge','Find the edge with two colours. Watch it land beside yellow.','R')}),
   stage(whiteCross,'Make the white cross','Match the side colour of each petal, then turn that face twice.',
-    'The white cross is underneath. All four of its edges match the side centres.',[c1,c2]),
+    'The white cross is underneath. All four of its edges match the side centres.',[singlePetal,c1,c2]),
   stage(whiteLayer,'Fit the white corners','A corner has three colours. Match its home before you move it down.',
     'Four white corners and the white cross are in place. The bottom row on each side matches its centre.',[w1,w2,w3],{showWhite:true}),
   stage(twoLayers,'Build the middle layer','Choose a top edge without yellow. Match the front colour and choose left or right.',

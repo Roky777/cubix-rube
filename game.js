@@ -25,6 +25,7 @@ let mode='three', index=0, furthest=0, mastered=false, score=[];
 let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
 let phase='ready', course=null, routeMap=new Map(), activeMove=null, watchStep=0;
+let watchPaused=false, lookForEdge=false;
 let earlyGuidance=new Map();
 let lessonSave=null, freeSave=null, practiceSave=null, assist=false, note='';
 let timeStart=0, timeEnd=0, interrupted=false;
@@ -46,6 +47,8 @@ const base=()=>order()===3?learningCube():pocket();
 const fresh=()=>order()===3?scramble():freshSetup();
 const routeAt=()=>routeMap.get(stateKey(cube));
 const teachingStep=()=>mode==='three'&&index<milestones.length;
+const pacedWatch=()=>mode==='three'&&phase==='watch';
+const sameTurn=(a,b)=>a&&b&&a.axis===b.axis&&a.layer===b.layer&&a.direction===b.direction;
 const guideTurn=()=>phase==='watch'?activeMove:phase==='cube'&&learning()&&assist?moveAdvice()?.move:null;
 
 function read() {
@@ -56,7 +59,7 @@ function save() {
   if(mode==='learn'&&phase!=='watch')lessonSave=snapshot();
   if(mode==='three'&&phase!=='watch')lastThree=snapshot();
   if(mode==='free')freeSave=snapshot();
-  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,furthestThree,score,threeScore,mode,layerLessons:2,eightSteps:1,directLessons:1}));}catch{}
+  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,lastThree,freeSave,mastered,masteredThree,furthest,furthestThree,score,threeScore,mode,layerLessons:2,eightSteps:1,directLessons:1,pacedLessons:1}));}catch{}
 }
 function setupState(setup, history=[], angle=homePose) {
   initial=setup;
@@ -105,6 +108,8 @@ function restore() {
     if(saved.lessonSave?.index>=6)saved.lessonSave.index+=2;
   }
   const newPath=saved.eightSteps!==1;
+  if(saved.pacedLessons!==1&&saved.lastThree?.index===1&&saved.lastThree.phase!=='ready')
+    saved.lastThree.caseIndex=(saved.lastThree.caseIndex??0)+1;
   mastered=Boolean(saved.mastered);
   masteredThree=Boolean(saved.masteredThree);
   furthest=Number.isInteger(saved.furthest)?clamp(saved.furthest,0,lessons.length-1):0;
@@ -151,7 +156,7 @@ function marks() {
   const markers=[];
   const target=phase==='cube'&&assist&&teachingStep()&&moveAdvice()?.target;
   if(target)markers.push({p:target.p,n:target.n});
-  if(mode==='three'&&index===0){
+  if(mode==='three'&&index===0&&!lookForEdge){
     const missing=cube.filter(s=>s.face==='U'&&s.p.filter(Boolean).length===2&&s.n[1]!==1);
     if(missing.length===1)markers.push({p:missing[0].p,n:missing[0].n});
   }
@@ -229,7 +234,7 @@ function render() {
   const focusedTask=mode==='three'&&index<milestones.length&&phase==='cube';
   const progress=inLesson&&phase==='cube'?routeAt():null;
   const move=guideTurn();
-  const label=phase==='watch'?'Watch':phase==='cube'?'Your turn':'';
+  const label=phase==='watch'?(pacedWatch()?'Together':'Watch'):phase==='cube'?'Your turn':'';
   $('cube-size').textContent=order()+'×'+order();
   $('moves').hidden=inLesson||mode==='free'&&!turns.length;
   if(racing())updateClock();
@@ -243,6 +248,12 @@ function render() {
   if(!check.hidden){
     const [count,label]=progressForStep(cube,index);
     check.textContent=count+' / 4 '+label;
+  }
+  const pace=$('move-pace');
+  pace.hidden=!pacedWatch()||lookForEdge;
+  if(!pace.hidden){
+    const count=Math.min(watchStep+(watchPaused?0:1),watchExample.route.length);
+    pace.textContent=watchExample.route.length<=8?'Move '+count+' of '+watchExample.route.length:'Move '+count;
   }
   const pattern=$('pattern-line');
   pattern.hidden=!inLesson||!move;
@@ -264,7 +275,14 @@ function render() {
   $('undo').disabled=!turns.length||animating||phase!=='cube';
   $('reset').textContent=inLesson?'Retry':'Reset';
   $('reset').hidden=inLesson&&phase!=='cube'||focusedTask&&!turns.length;
-  $('cube-game').classList.toggle('focus-task',focusedTask);
+  if(pacedWatch()){
+    $('mix').textContent=lookForEdge?'Show the piece':watchPaused
+      ?(watchStep===watchExample.route.length?'My turn':'Next move'):'Show this move';
+    $('mix').disabled=animating;
+    $('reset').textContent='Replay move';
+    $('reset').hidden=!watchPaused;
+  }else $('mix').disabled=false;
+  $('cube-game').classList.toggle('focus-task',focusedTask||pacedWatch());
   renderWhiteLayer(inLesson);
   view.draw();
 }
@@ -277,6 +295,8 @@ function cancel() {
   cancelAnimationFrame(frame);
   preview=null;
   activeMove=null;
+  watchPaused=false;
+  lookForEdge=false;
   animating=false;
 }
 function startLesson(lessonIndex, nextMode='learn') {
@@ -301,7 +321,7 @@ function introduce(){
   const entry=item();
   if(teachingStep()){
     showMessage(entry.title,lessonLabel(),entry.rule,
-      [['Watch the cube',()=>watch()],['Try the case',()=>startPractice()],['Menu',menu]],'',goalPicture(index));
+      [['Practise together',()=>watch()],['Try on my own',()=>startPractice()],['Menu',menu]],'',goalPicture(index));
     return;
   }
   const toy=entry.toy||(mode==='learn'&&smallToys[entry.title]);
@@ -342,6 +362,72 @@ function currentDemonstration(){
     payoff:'Check for this pattern on your cube before moving to the next step.',
   };
 }
+function cueWatchMove(){
+  lookForEdge=false;
+  watchPaused=false;
+  activeMove=watchExample.route[watchStep];
+  const words=turnWords[notation(activeMove)][2];
+  note=words+'. Swipe the outlined sticker, or tap Show this move.';
+  render();
+  canvas.focus();
+}
+function spotWhiteEdge(sticker){
+  if(!sticker)return;
+  const piece=cube.filter(s=>s.p.every((v,i)=>v===sticker.p[i]));
+  const white=piece.find(s=>s.face==='U');
+  if(piece.length===2&&white&&white.n[1]!==1){
+    cueWatchMove();
+    return;
+  }
+  note=piece.length===3?'That is a corner. Look for a white piece with two colours.'
+    :white?'That white edge is already by yellow. Find the loose one.'
+    :'Find the white edge with two colours.';
+  render();
+}
+function matchedPetal(state){
+  return state.some(sticker=>{
+    if(sticker.face!=='U'||sticker.n[1]!==1||sticker.p.filter(Boolean).length!==2)return false;
+    const side=state.find(s=>s.n[1]===0&&s.p.every((v,i)=>v===sticker.p[i]));
+    return side&&state.some(s=>s.face===side.face&&s.p.every((v,i)=>v===side.n[i]));
+  });
+}
+function watchResult(before,after,turn){
+  if(!teachingStep())return 'Look at where the piece landed.';
+  const [was,label]=progressForStep(before,index);
+  const [now]=progressForStep(after,index);
+  const oldWhite=inspectWhiteLayer(before).layer,newWhite=inspectWhiteLayer(after).layer;
+  if(now>was)return now+' of 4 '+label+'. Take a moment to look.';
+  if(index===1&&turn.axis===1&&matchedPetal(after))
+    return 'The side colour lines up now. Next, turn that face twice.';
+  if(index>=3&&oldWhite&&!newWhite)return 'White moved for this turn. It comes back when the pattern is complete.';
+  if(index>=3&&!oldWhite&&newWhite)return 'The white layer is back together.';
+  if(index<=1&&sameTurn(turn,watchExample.route[watchStep]))return 'One more turn on this side.';
+  return watchStep===watchExample.route.length?'Look at the finished pattern.':'Look at the pieces before the next move.';
+}
+function playWatchMove(turn=activeMove,from=0){
+  if(!pacedWatch()||animating||!activeMove||watchPaused||lookForEdge)return;
+  $('mix').disabled=true;
+  if(!sameTurn(turn,activeMove)){
+    animate(turn,from,0,()=>{note='That was a different turn. Try the outline or tap Show this move.';});
+    return;
+  }
+  animate(turn,from,turn.direction*quarter,()=>{
+    const before=cube;
+    cube=moveCube(cube,turn);
+    watchStep++;
+    activeMove=null;
+    watchPaused=true;
+    note=watchResult(before,cube,turn);
+    $('announcement').textContent=note;
+    queueMicrotask(()=>$('mix').focus());
+  });
+}
+function replayWatchMove(){
+  if(!watchPaused||!watchStep)return;
+  const turn=watchExample.route[--watchStep];
+  cube=moveCube(cube,reverseTurn(turn));
+  cueWatchMove();
+}
 function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
   cancel();
   const entry=item();
@@ -353,6 +439,15 @@ function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
   watchStep=0;
   note='';
   setupState(example.setup);
+  if(pacedWatch()){
+    lookForEdge=index===0&&example===entry.demo;
+    if(lookForEdge){
+      note='Tap the loose white edge. An edge has two colours.';
+      render();
+      canvas.focus();
+    }else cueWatchMove();
+    return;
+  }
   const epoch=entry;
   const next=()=>{
     if(phase!=='watch'||item()!==epoch)return;
@@ -380,6 +475,7 @@ function watch(keepCurrent=false,replayExample=null,replaySnapshot=null){
 }
 function startPractice(prior=null,prompt=''){
   const entry=item();
+  const copying=pacedWatch()&&watchPaused&&watchStep===watchExample.route.length;
   cancel();
   practiceSave=null;
   course=caseFor();
@@ -387,7 +483,7 @@ function startPractice(prior=null,prompt=''){
   phase='cube';
   note='';
   transferPrompt=prior?.transferPrompt??prompt;
-  assist=prior?Boolean(prior.assist||prior.transferPrompt):!prompt&&!entry.solo&&mode==='learn'&&index<=2;
+  assist=copying||(prior?Boolean(prior.assist||prior.transferPrompt):!prompt&&!entry.solo&&mode==='learn'&&index<=2);
   setupState(prior?.initial??course?.setup??fresh(),prior?.turns??[],prior?.pose??homePose);
   prepareMap();
   save();
@@ -405,7 +501,7 @@ function advance(){
   if(mode==='three'&&!item().solo){
     const nextCase=caseIndex+1<(item().cases?.length??1);
     if(nextCase){
-      showMessage('Case complete!',lessonLabel(),item().payoff,
+      showMessage('Case complete!',lessonLabel(),course?.payoff??item().payoff,
         [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Menu',menu]],
         '',teachingStep()?goalPicture(index):null);
       return;
@@ -610,6 +706,10 @@ function animate(turn,from,target,done){
   frame=requestAnimationFrame(tick);
 }
 function turnLayer(turn,from=0,undo=false) {
+  if(pacedWatch()){
+    playWatchMove(turn,from);
+    return;
+  }
   if(animating||phase!=='cube'||card.open)return;
   if(racing()&&!timeStart)timeStart=performance.now();
   animate(turn,from,turn.direction*quarter,()=>finish(moveCube(cube,turn),turn,undo));
@@ -643,7 +743,7 @@ $('goal').onclick=()=>{
 };
 
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || animating || gesture || phase!=='cube' || card.open) return;
+  if (event.button !== 0 || animating || gesture || (phase!=='cube'&&!pacedWatch()) || card.open) return;
   const start = view.point(event);
   gesture = { id: event.pointerId, start, sticker: view.pick(start), pose: { ...pose }, drag: null, travel: 0 };
   canvas.setPointerCapture(event.pointerId);
@@ -659,6 +759,7 @@ function updateGesture(event) {
       pitch: boundPitch(gesture.pose.pitch + dy * .009),
     };
   } else {
+    if(pacedWatch()&&(lookForEdge||watchPaused))return;
     if (!gesture.drag && Math.hypot(...offset) > 8) gesture.drag = dragForSticker(gesture.sticker, offset);
     if (!gesture.drag) return;
     const { turn, vector } = gesture.drag;
@@ -674,8 +775,10 @@ canvas.addEventListener('pointermove', updateGesture);
 canvas.addEventListener('pointerup', event => {
   if (!gesture || gesture.id !== event.pointerId) return;
   updateGesture(event);
+  const tap=lookForEdge&&Math.hypot(...distance(view.point(event),gesture.start))<10;
   const { drag, travel, sticker } = gesture;
   gesture = null;
+  if(tap){spotWhiteEdge(sticker);return;}
   if (!sticker) save();
   if (!drag) return;
   const from = preview?.angle || 0;
@@ -710,7 +813,7 @@ canvas.addEventListener('keydown', event => {
 });
 
 $('mode').onclick=()=>{
-  if(phase==='watch'){
+  if(phase==='watch'&&!pacedWatch()){
     clearTimeout(watchTask);
     cancelAnimationFrame(frame);
     startPractice(practiceSave);
@@ -720,6 +823,14 @@ $('mode').onclick=()=>{
 $('mix').onclick=()=>{
   if(mode==='free')mix(true);
   else if(racing())switchMode(mode);
+  else if(pacedWatch()){
+    if(animating)return;
+    if(lookForEdge)cueWatchMove();
+    else if(watchPaused){
+      if(watchStep===watchExample.route.length)startPractice(practiceSave);
+      else cueWatchMove();
+    }else playWatchMove();
+  }
   else if(phase==='watch')startPractice(practiceSave);
   else if(phase==='ready')introduce();
   else if(phase==='won')advance();
@@ -728,6 +839,7 @@ $('mix').onclick=()=>{
 $('reset').onclick=()=>{
   if(mode==='free')mix(false);
   else if(racing())switchMode(mode);
+  else if(pacedWatch())replayWatchMove();
   else startPractice(item().solo?{initial,turns:[],assist:false}:null,transferPrompt);
 };
 $('undo').onclick=()=>{

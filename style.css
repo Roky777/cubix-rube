@@ -357,3 +357,6 @@ canvas:active { cursor: grabbing }
 .goal-side { color:#c3dae3; font-size:.72rem }
 
 #step-progress { margin:4px 0 0; font-size:.88rem; color:#e3eaf0; font-variant-numeric:tabular-nums }
+
+#move-pace { margin:5px 0 0; color:#bcd9e6; font-size:.78rem; font-weight:650 }
+.game.focus-task #mix { max-width:195px }
