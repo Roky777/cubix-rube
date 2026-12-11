@@ -102,7 +102,7 @@ export class CubeView {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const { cube, pose, preview, guide, order=3, marks=[] } = this.read();
+    const { cube, pose, preview, guide, order=3, marks=[], stickerFocus } = this.read();
     const camera = cameraFor(width, height, pose);
     const { eye } = camera;
     const project = point => camera.project(order===2?scale(point,1.42):point);
@@ -160,7 +160,8 @@ export class CubeView {
       ctx.fill();
       if (!poly.face) continue;
       this.path(poly.sticker, .092);
-      ctx.fillStyle = faces[poly.face].color;
+      const relevant=!stickerFocus||stickerFocus({p:poly.p,n:poly.side.normal,face:poly.face});
+      ctx.fillStyle = relevant?faces[poly.face].color:'#444b52';
       ctx.fill();
       const top = Math.min(...poly.sticker.map(p => p[1]));
       const bottom = Math.max(...poly.sticker.map(p => p[1]));

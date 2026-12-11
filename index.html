@@ -5,12 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#121519">
   <meta name="description" content="Play short games, solve a 3D cube by touch, and race your own time.">
-  <title>Cube Quest</title>
+  <title>Puzzle Workshop</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./game.js"></script>
 </head>
 <body>
-  <main class="game" aria-labelledby="title">
+  <main id="workshop" class="workshop" aria-labelledby="workshop-title">
+    <div class="workshop-play">
+      <h1 id="workshop-title" tabindex="-1">Puzzle Workshop</h1>
+      <p id="workshop-task"></p>
+      <div id="workshop-board"></div>
+      <progress id="workshop-progress" aria-label="Practice progress"></progress>
+    </div>
+  </main>
+  <main id="cube-game" class="game" aria-labelledby="title" hidden>
     <header class="hud">
       <h1 id="title">Cube Quest <small id="cube-size">2×2</small></h1>
       <div class="hud-actions">

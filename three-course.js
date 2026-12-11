@@ -42,8 +42,8 @@ function stage(goal,keyText,rule,payoff,toy,cases,extra={}){
   return {goal,title:keyText,rule,payoff,toy,demo:cases[0],practice:cases[0],cases,...extra};
 }
 const dCase=(name,clue,solution)=>scenario(name,clue,solution,daisy,parse(flower));
-const d1=dCase('Petal from the side','Find a two-colour piece with white. Turn its side to the top.','F');
-const d2=dCase('Petal underneath','A white edge points down. Find the side that can bring it up.','R2');
+const d1=dCase('One white petal','Slide the last white petal up beside the yellow centre.',"F'");
+const d2=dCase('Petal underneath','Drag beside the cube to peek underneath. Find the missing petal.','R2');
 const d3=dCase('Clear a petal spot','Look for an open spot. Slide the top if a petal is already in the way.','F2 R U B');
 
 const c1=scenario('Match a petal','Line up its other colour with the centre. Turn that face twice.','U '+flower,whiteCross);
@@ -160,3 +160,28 @@ export const threeLessons=[
   {title:'Solve a fresh 3×3',rule:'Start with a daisy, then use the eight steps you practised.',
     tryText:'Your own solve. Take as much time as you need.',solo:true},
 ];
+
+export function focusedStickers(cube,step){
+  const whiteEdges=new Set();
+  const whiteCorners=new Set();
+  const yellowEdges=new Set();
+  for(const sticker of cube){
+    if(sticker.face==='U'){
+      if(edge(sticker.p))whiteEdges.add(key(sticker.p));
+      if(corner(sticker.p))whiteCorners.add(key(sticker.p));
+    }
+    if(sticker.face==='D'&&edge(sticker.p))yellowEdges.add(key(sticker.p));
+  }
+  const center=p=>p.filter(Boolean).length===1;
+  return ({p,n,face})=>{
+    if(step===0)return face==='D'&&center(p)||face==='U'&&edge(p);
+    if(step===1)return center(p)||whiteEdges.has(key(p));
+    if(step===2)return center(p)||whiteEdges.has(key(p))||whiteCorners.has(key(p));
+    if(step===3)return p[1]===-1||center(p)||edge(p)&&!yellowEdges.has(key(p));
+    if(step===4)return n[1]===1&&(center(p)||edge(p));
+    if(step===5)return face==='D';
+    if(step===6)return center(p)||p[1]===1&&corner(p);
+    if(step===7)return center(p)||p[1]===1&&edge(p);
+    return true;
+  };
+}

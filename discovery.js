@@ -32,7 +32,7 @@ const donePanel=(status,text,finish)=>{
 };
 const near={left:1,right:-1};
 
-function trains({panel,status,finish,variant}){
+function trains({panel,status,finish,variant,options}){
   const home=[...rows];
   let upper=shift(home,variant%2?1:2);
   let lower=[...home];
@@ -60,28 +60,31 @@ function trains({panel,status,finish,variant}){
   };
   trackControls('train','left');
   trackControls('train','right');
-  trackControls('station','left');
-  trackControls('station','right');
+  if(!options.fixed){
+    trackControls('station','left');
+    trackControls('station','right');
+  }
   render();
 }
 
-function tickets({panel,status,finish,variant}){
-  const pair=variant%2?['moon','wave']:['sun','leaf'];
-  const options=[['moon','leaf'],pair,variant%2?['moon','sun']:['sun','wave']];
-  if(variant%2)options.reverse();
+function tickets({panel,status,finish,variant,options}){
+  const pair=options.triple?['moon','leaf','wave']:variant%2?['moon','wave']:['sun','leaf'];
+  const choices=options.triple?[['moon','leaf','sun'],['moon','sun','wave'],pair]
+    :[['moon','leaf'],pair,variant%2?['moon','sun']:['sun','wave']];
+  if(variant%2)choices.reverse();
   const door=el('div','toy-door');
   door.append(...pair.map(key=>token(key)));
   panel.append(door);
   const tray=el('div','toy-choices');
-  for(const option of options){
+  for(const option of choices){
     const key=button('',()=>{
       if(!same(option,pair)){
-        status.textContent='One mark is right. Look for a ticket with both.';
+        status.textContent=options.triple?'Look for a ticket with all three marks.':'One mark is right. Look for a ticket with both.';
         return;
       }
       for(const choice of tray.children)choice.disabled=true;
       key.classList.add('toy-done');
-      donePanel(status,'It fits because both marks match.',finish);
+      donePanel(status,options.triple?'All three match.':'Both marks match.',finish);
     });
     key.setAttribute('aria-label',option.map(symbol=>symbols[symbol][1]).join(' and ')+' ticket');
     key.append(...option.map(symbol=>token(symbol)));
@@ -90,8 +93,9 @@ function tickets({panel,status,finish,variant}){
   panel.append(tray);
 }
 
-function drawbridge({panel,status,finish,variant}){
-  let bridge=false, parcel=0;
+function drawbridge({panel,status,finish,variant,options}){
+  const goal=options.reverse?0:1;
+  let bridge=false, parcel=1-goal;
   const dock=el('div','toy-docks');
   const parcels=['sun','moon'];
   const cargo=parcels[variant%2];
@@ -111,7 +115,7 @@ function drawbridge({panel,status,finish,variant}){
     const right=el('span','toy-dock','B');
     (parcel?right:left).append(token(cargo,'cargo'));
     dock.replaceChildren(left,middle,right);
-    const across=parcel===1;
+    const across=parcel===goal;
     finish.disabled=!across||bridge;
     if(!across)status.textContent=bridge?'The parcel has a path now.':'Send the parcel to the other dock.';
     else if(bridge)status.textContent='The parcel arrived. Put the bridge back for the boats.';
@@ -120,8 +124,8 @@ function drawbridge({panel,status,finish,variant}){
   render();
 }
 
-function lanterns({panel,status,finish,variant}){
-  const lamps=variant%2?[false,true,false,true]:[true,false,true,false];
+function lanterns({panel,status,finish,variant,options}){
+  const lamps=options.one?[true,false,true,true]:variant%2?[false,true,false,true]:[true,false,true,false];
   const tray=el('div','toy-choices');
   const controls=lamps.map((_,i)=>button('',()=>{
     lamps[i]=!lamps[i];
@@ -162,25 +166,66 @@ function swapSeats({panel,status,finish,variant}){
   render();
 }
 
+function parkingBay({panel,status,finish,variant}){
+  const bayIndex=variant%2?3:1;
+  const incoming=variant%2?'leaf':'moon';
+  let lineup=variant%2?['sun',null,'moon','wave']:['sun','wave',null,'leaf'];
+  let arrived=false;
+  const track=el('div','toy-rail toy-parking');
+  const delivery=el('div','toy-rail toy-parking-dock');
+  const park=button('Park the parcel',()=>{
+    if(lineup[bayIndex]||arrived)return;
+    lineup[bayIndex]=incoming;
+    arrived=true;
+    render();
+  });
+  const slide=(offset)=>()=>{
+    if(arrived)return;
+    lineup=shift(lineup,offset);
+    render();
+  };
+  panel.append(delivery,track,button('Slide ←',slide(1)),button('Slide →',slide(-1)),park);
+  function render(){
+    delivery.replaceChildren(...lineup.map((_,i)=>i===bayIndex&&!arrived
+      ? token(incoming,'cargo') : el('span','empty-bay')));
+    track.replaceChildren(...lineup.map((cargo,i)=>{
+      const slot=el('span',i===bayIndex?'slot target-slot':'slot');
+      if(cargo)slot.append(token(cargo,'cargo'));
+      else slot.setAttribute('aria-label','Empty spot');
+      return slot;
+    }));
+    park.disabled=arrived||Boolean(lineup[bayIndex]);
+    finish.disabled=!arrived;
+    status.textContent=arrived?'You made room without dropping a parcel.':lineup[bayIndex]
+      ?'Slide an empty spot under the waiting parcel.':'There’s room now. Park it.';
+  }
+  render();
+}
+
 const toys={
   train:{title:'Railway yard',task:'Match the cars to their stations. Keep the lower track parked.',build:trains},
   key:{title:'Ticket gate',task:'Pick the ticket that matches both signs on the gate.',build:tickets},
   gate:{title:'Drawbridge delivery',task:'Send the parcel across. Leave the bridge as you found it.',build:drawbridge},
   lamp:{title:'Lantern parade',task:'Turn each lantern up. Leave it in its own spot.',build:lanterns},
   swap:{title:'Seat shuffle',task:'Send everyone back to the seat with their sign.',build:swapSeats},
+  parking:{title:'Room for one more',task:'Make an empty spot for the waiting parcel.',build:parkingBay},
 };
-export function playToy(kind,variant,linkedText,onCube,onMenu){
+export function makeToy(kind,variant,onDone,{buttonLabel='Next puzzle',...options}={}){
   const toy=toys[kind];
   const visual=el('div','toy');
   const panel=el('div','toy-board');
   const status=el('p','toy-status');
   status.setAttribute('role','status');
-  const finish=button('Find it on the cube',()=>{
-    showMessage('Spot the same idea','Now on the cube',linkedText,[['Try it',onCube],['Play the puzzle again',()=>playToy(kind,variant,linkedText,onCube,onMenu)]]);
-  });
+  const finish=button(buttonLabel,onDone);
   finish.classList.add('toy-finish');
   finish.disabled=true;
   visual.append(panel,status,finish);
-  toy.build({panel,status,finish,variant});
-  showMessage(toy.title,'Play first',toy.task,[['Menu',onMenu]],'',visual);
+  toy.build({panel,status,finish,variant,options});
+  return {title:toy.title,task:toy.task,visual};
+}
+export function playToy(kind,variant,linkedText,onCube,onMenu){
+  const toy=makeToy(kind,variant,()=>{
+    showMessage('Spot the same idea','Now on the cube',linkedText,[['Try it',onCube],['Play the puzzle again',()=>playToy(kind,variant,linkedText,onCube,onMenu)]]);
+  },{buttonLabel:'Find it on the cube'});
+  showMessage(toy.title,'Play first',toy.task,[['Menu',onMenu]],'',toy.visual);
 }

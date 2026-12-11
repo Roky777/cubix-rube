@@ -4,8 +4,9 @@ import { playToy } from './discovery.js';
 import { learningCube } from './games.js';
 import { faster, freshSetup, inspectWhiteLayer, lessons, play, pocket, stateKey } from './pocket.js';
 import { smallToys } from './transfer.js';
-import { milestones, threeLessons } from './three-course.js';
+import { focusedStickers, milestones, threeLessons } from './three-course.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
+import { createWorkshop } from './workshop.js';
 
 const $=id=>document.getElementById(id);
 const canvas=$('cube');
@@ -34,8 +35,7 @@ const learning=()=>mode==='learn'||mode==='faster'||mode==='three';
 const lessonLabel=()=>{
   if(mode==='three'){
     if(index>=milestones.length)return index===milestones.length?'3×3 · Full practice':'3×3 · First solo solve';
-    const cases=item().cases.length;
-    return '3×3 · Step '+(index+1)+' of '+milestones.length+' · Case '+(caseIndex+1)+'/'+cases;
+    return 'Step '+(index+1)+' · Round '+(caseIndex+1);
   }
   return mode==='faster'?'Faster trick '+(index+1)+' of '+faster.length:'2×2 · Game '+(index+1)+' of '+lessons.length;
 };
@@ -125,6 +125,10 @@ function marks() {
   if(!learning()||item().solo||(phase!=='cube'&&phase!=='watch'))return [];
   const entry=item();
   const markers=[];
+  if(mode==='three'&&index===0){
+    const missing=cube.filter(s=>s.face==='U'&&s.p.filter(Boolean).length===2&&s.n[1]!==1);
+    if(missing.length===1)markers.push({p:missing[0].p});
+  }
   if(entry.track){
     const key=cube.filter(s=>entry.track.includes(s.face)).find(sticker=>{
       const colors=cube.filter(s=>s.p.every((value,i)=>value===sticker.p[i])).map(s=>s.face);
@@ -142,7 +146,7 @@ function stepTitle(step) {
     if(phase==='cube')return dataset.stages[rehearsalCheckpoint]?.name??item().title;
     return dataset.stages.find(stage=>step<stage.end)?.name??item().title;
   }
-  if(!dataset?.groups)return item().title;
+  if(!dataset?.groups)return mode==='three'&&dataset?.name?dataset.name:item().title;
   let end=0;
   for(const group of dataset.groups){
     end+=group.sequence.split(' ').reduce((n,m)=>n+(m.endsWith('2')?2:1),0);
@@ -185,6 +189,10 @@ function renderWhiteLayer(inLesson){
   panel.hidden=!inLesson||!item().showWhite||!['watch','cube'].includes(phase);
   if(panel.hidden)return;
   const report=inspectWhiteLayer(cube);
+  if(mode==='three'&&phase==='cube'&&index<8&&index!==2&&index!==3&&report.layer){
+    panel.hidden=true;
+    return;
+  }
   const status=report.layer?'White layer together'
     :item().protectWhite?(phase==='watch'||routeAt()?'White moved. Watch for it to come back.':'White moved. Undo or try the shown pattern.')
     :report.face?'White face only. Look at the bottom row on each side.':'Build the white layer';
@@ -192,6 +200,7 @@ function renderWhiteLayer(inLesson){
 }
 function render() {
   const inLesson=learning();
+  const focusedTask=mode==='three'&&index<milestones.length&&phase==='cube';
   const progress=inLesson&&phase==='cube'?routeAt():null;
   const move=guideTurn();
   const label=phase==='watch'?'Watch':phase==='cube'?'Your turn':'';
@@ -217,10 +226,11 @@ function render() {
     ?(phase==='ready'?(item().solo?'Play':'Watch'):phase==='watch'?'Skip demo':phase==='won'?'Next':'Help')
     :racing()?'New mix':'Mix';
   $('mix').hidden=inLesson&&item().solo&&phase==='cube';
-  $('undo').hidden=racing()||inLesson&&(item().solo||phase!=='cube');
+  $('undo').hidden=racing()||inLesson&&(item().solo||phase!=='cube')||focusedTask&&!turns.length;
   $('undo').disabled=!turns.length||animating||phase!=='cube';
   $('reset').textContent=inLesson?'Retry':'Reset';
-  $('reset').hidden=inLesson&&phase!=='cube';
+  $('reset').hidden=inLesson&&phase!=='cube'||focusedTask&&!turns.length;
+  $('cube-game').classList.toggle('focus-task',focusedTask);
   renderWhiteLayer(inLesson);
   view.draw();
 }
@@ -255,6 +265,10 @@ function startLesson(lessonIndex, nextMode='learn') {
 }
 function introduce(){
   const entry=item();
+  if(mode==='three'&&entry.cases){
+    startPractice();
+    return;
+  }
   const toy=entry.toy||(mode==='learn'&&smallToys[entry.title]);
   if(toy){
     playToy(toy.kind,index,toy.prompt,()=>startPractice(null,toy.prompt),menu);
@@ -437,6 +451,7 @@ function menu(){
   const options=[
     ['Keep playing',()=>{if(learning()&&phase==='ready')introduce();else if(learning()&&phase==='won')advance();}],
     ['Review tricks',review],
+    ['Play the small puzzles',()=>workshop.enter(true)],
     mode==='free'?['2×2 games',resume]:['Free 2×2',()=>switchMode('free')],
   ];
   if(mode!=='three')options.push(['3×3 training',resumeThree]);
@@ -555,12 +570,30 @@ function turnLayer(turn,from=0,undo=false) {
 }
 
 restore();
-const view=new CubeView(canvas,()=>({cube,pose,preview,guide:guideTurn(),order:order(),marks:marks()}));
-if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
-else {
-  render();
-  if(learning()&&phase==='ready')introduce();
-  if(learning()&&phase==='won')advance();
+const view=new CubeView(canvas,()=>({
+  cube,pose,preview,guide:guideTurn(),order:order(),marks:marks(),
+  stickerFocus:mode==='three'&&index<milestones.length&&['cube','watch'].includes(phase)
+    ? focusedStickers(cube,index):null,
+}));
+function showCube(){
+  $('workshop').hidden=true;
+  $('cube-game').hidden=false;
+  document.title='Cube Quest';
+}
+const workshop=createWorkshop(replay=>{
+  showCube();
+  if(replay)resumeThree();
+  else startLesson(0,'three');
+});
+if(workshop.needsPractice)workshop.enter();
+else{
+  showCube();
+  if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
+  else {
+    render();
+    if(learning()&&phase==='ready')introduce();
+    if(learning()&&phase==='won')advance();
+  }
 }
 
 canvas.addEventListener('pointerdown', event => {
