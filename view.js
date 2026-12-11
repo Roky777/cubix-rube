@@ -174,7 +174,8 @@ export class CubeView {
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(255,255,255,.14)';
       ctx.stroke();
-      const marker=marks.find(mark=>mark.p.every((value,i)=>value===poly.p[i]));
+      const marker=marks.find(mark=>mark.p.every((value,i)=>value===poly.p[i])&&
+        (!mark.n||mark.n.every((value,i)=>value===poly.side.normal[i])));
       if(marker&&!preview){
         this.path(poly.sticker,.092);
         ctx.lineWidth=2.5;

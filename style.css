@@ -229,3 +229,115 @@ canvas:active { cursor: grabbing }
 }
 
 .workshop .toy-choices .toy-token { width:clamp(19px,6.6vw,29px); height:clamp(22px,6.6vw,28px) }
+
+.workshop {
+  color:#fff4d8;
+  background:#192c2c url('./assets/toys/conservatory.png') center 55%/cover no-repeat;
+  background-image:linear-gradient(180deg,#121e1a22,#111e1b1c 55%,#1715118c),url('./assets/toys/conservatory.png');
+}
+.workshop-play {
+  width:min(100%,480px);
+  padding:clamp(18px,5vw,28px);
+  border:1px solid #c69d6180;
+  border-radius:25px;
+  background:linear-gradient(160deg,#243c37f5,#172c29f8);
+  box-shadow:0 20px 48px #0c160f90,inset 0 0 0 3px #e8b96e17;
+}
+.workshop h1 { font-family:Georgia,'Times New Roman',serif; letter-spacing:-.025em; color:#ffdf9b }
+#workshop-task { color:#fff1d3 }
+.workshop .toy-button,.toy .toy-button {
+  background:linear-gradient(155deg,#4a675a,#2e4b43);
+  border-color:#92a887;
+  color:#fff5dd;
+  box-shadow:inset 0 2px #f0d18435,0 3px #101b16;
+  transition:translate .15s, filter .15s;
+}
+.toy .toy-button:active:not(:disabled) { translate:0 2px }
+.toy .toy-button:not(:disabled):focus-visible,.toy .toy-button:not(:disabled):hover { filter:brightness(1.15) }
+.workshop .toy-button.toy-finish:not(:disabled),.toy .toy-button.toy-done {
+  background:linear-gradient(150deg,#ffde91,#c98d43); color:#25200f; border-color:#ffe6aa;
+}
+.workshop .reveal-button { background:#f4c87f; color:#25200f }
+.workshop .toy-status,.toy .toy-status { color:#e2ebd3; text-wrap:balance }
+.toy:has(.toy-finish:not(:disabled)) .toy-status { color:#ffe0a0 }
+.toy-token,.toy-token.green,.toy-token.indigo,.toy-token.blue,
+.toy-token.station,.toy-token.station.green,.toy-token.station.indigo,.toy-token.station.blue {
+  background:none; outline:none; box-shadow:none; border:0;
+}
+.toy-token { position:relative; display:grid; place-items:center; width:46px; height:44px }
+.toy-sprite { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; user-select:none }
+.toy-choices .toy-token { width:38px; height:37px }
+.workshop .toy-choices .toy-token { width:clamp(19px,6.6vw,34px); height:clamp(24px,6.6vw,33px) }
+.toy-token.train {
+  width:58px; height:42px; background:url('./assets/toys/train-car.png') center/contain no-repeat;
+}
+.toy-token.train .toy-sprite { width:22px; height:22px; margin-bottom:6px }
+.toy-token.station { opacity:.92; border-bottom:2px solid #96ae8d99; border-radius:0 }
+.toy-rail { background:#142924; border-color:#9b7853 }
+.toy-tracks .toy-rail { gap:4px; padding-inline:4px }
+.swipe-train { touch-action:pan-y; cursor:grab; user-select:none }
+.swipe-train:active { cursor:grabbing }
+.workshop .toy-choices .toy-button,.toy-door {
+  background:linear-gradient(155deg,#7b5230,#4e3726);
+  border:1px solid #ce9b59;
+}
+.toy-choices .toy-button img { filter:drop-shadow(0 2px 2px #130d0b9b) }
+.toy-docks { background:linear-gradient(180deg,#376771,#25454e); border-color:#9a7b53 }
+.toy-gate { height:35px; background:url('./assets/toys/bridge.png') center/100% 100%; }
+.toy-board .toy-choices .lamp-up { background:radial-gradient(ellipse at center,#ffdc81,#795331) }
+.toy-board .toy-choices .toy-button[aria-label^="Lantern"] { min-width:45px; min-height:60px; }
+.toy-choices .toy-button[aria-label^="Lantern"] .toy-sprite { width:38px; height:38px; }
+.toy-choices .toy-button[aria-label$="pointing down"] .toy-sprite { filter:brightness(.31) saturate(.48); transform:rotate(18deg) }
+
+.petal-board {
+  --landing:35%; --bottom:80%;
+  position:relative; width:min(100%,350px); height:clamp(210px,39vh,305px); overflow:hidden;
+  border-radius:20px; border:1px solid #789e7a;
+  background:radial-gradient(ellipse at 48% 37%,#486f4e,#233e30 70%);
+  box-shadow:inset 0 0 45px #10261e80,0 7px #162421;
+}
+.petal-board .petal-slot,.petal-center,.toy .petal-lift {
+  position:absolute; z-index:1; width:clamp(45px,17%,62px); aspect-ratio:1;
+  translate:-50% -50%;
+}
+.petal-center { top:35%; left:49%; }
+.petal-slot.north { top:12%; left:49%; transform:rotate(40deg) }
+.petal-slot.west { top:35%; left:26%; transform:rotate(-47deg) }
+.petal-slot.south { top:58%; left:49%; transform:rotate(198deg) }
+.petal-slot.east {
+  top:var(--landing); left:74%; border:2px dashed #ffda91; border-radius:46%;
+  background:#a9844526;
+}
+.petal-rail {
+  position:absolute; left:74%; translate:-50% 0; top:var(--landing); height:45%; width:14px;
+  background:repeating-linear-gradient(0deg, #735336 0 3px,#997349 3px 12px);
+  box-shadow:inset 0 0 0 2px #54462f; border-radius:7px;
+}
+.toy .petal-lift {
+  top:var(--bottom); left:74%; touch-action:none; padding:0; z-index:2;
+  background:#6e9d7270; border:1px solid #ffdd97; border-radius:45%; min-height:0;
+  transform:translateY(var(--travel,0px)); transition:transform .22s, top .28s;
+}
+.toy .petal-lift.dragging { transition:none }
+.toy .petal-lift:active:not(:disabled) { translate:-50% -50% }
+.petal-board.raised .petal-lift { top:var(--landing); transform:translateY(0); opacity:1; }
+.petal-board.raised .petal-slot.east { border-color:transparent }
+@media (max-width:375px) {
+  .workshop-play { padding:14px }
+  .workshop .toy-choices .toy-token { width:clamp(17px,6.1vw,25px) }
+  .toy-token.train { width:45px; height:38px }
+  .toy-token.train .toy-sprite { width:17px; height:17px }
+}
+@media (orientation:landscape) and (max-height:510px) {
+  .workshop { background-position:center 58% }
+  .workshop-play { padding:12px 18px }
+  .petal-board { height:clamp(135px,43vh,220px) }
+}
+@media (prefers-reduced-motion:reduce) {
+  .toy .toy-button,.toy .petal-lift,.toy-gate { transition:none }
+}
+
+.toy-tracks .toy-rail { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding-inline:6px; }
+.toy-tracks .toy-token { width:100%; max-width:58px; justify-self:center; }
+.toy-tracks .toy-token.station .toy-sprite { width:min(90%,43px); }
+.toy-tracks .toy-rail.arrived { border-color:#e8b875; box-shadow:inset 0 0 14px #e4b76d40 }

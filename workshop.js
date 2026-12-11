@@ -13,6 +13,7 @@ const rounds=[
   {kind:'lamp',variant:1,title:'Lights up',task:'Turn the two dark lanterns up.'},
   {kind:'swap',variant:0,title:'Find your seat',task:'Use small swaps to match everyone to their sign.'},
   {kind:'swap',variant:1,title:'Across the row',task:'Send everyone home. Only neighbours can swap.'},
+  {kind:'lift',variant:0,title:'Petal lift',task:'Bring the last petal to the flower.'},
 ];
 const savedKey='cube-quest-workshop-v1';
 function read(){
@@ -41,9 +42,13 @@ export function createWorkshop(onReveal){
       task.textContent=round.task;
       const {visual}=makeToy(round.kind,round.variant,()=>{
         state={...state,step:state.step+1,revealed:false};
+        if(round.kind==='lift'){
+          reveal();
+          return;
+        }
         save();
         render();
-      },round.options);
+      },round.kind==='lift'?{buttonLabel:'Try the same move'}:round.options);
       stage.replaceChildren(visual);
     }else{
       title.textContent='One small move';
@@ -52,14 +57,15 @@ export function createWorkshop(onReveal){
       move.type='button';
       move.className='toy-button toy-finish reveal-button';
       move.textContent='Try one move';
-      move.onclick=()=>{
-        state={...state,step:rounds.length,revealed:true};
-        save();
-        onReveal(state.replay);
-      };
+      move.onclick=reveal;
       stage.replaceChildren(move);
     }
     title.focus();
+  }
+  function reveal(){
+    state={...state,step:rounds.length,revealed:true};
+    save();
+    onReveal(state.replay);
   }
   return {
     get needsPractice(){return !state.revealed||state.step<rounds.length;},

@@ -127,8 +127,10 @@ function marks() {
   const markers=[];
   if(mode==='three'&&index===0){
     const missing=cube.filter(s=>s.face==='U'&&s.p.filter(Boolean).length===2&&s.n[1]!==1);
-    if(missing.length===1)markers.push({p:missing[0].p});
+    if(missing.length===1)markers.push({p:missing[0].p,n:missing[0].n});
   }
+  if(mode==='three'&&index===1&&caseIndex===0&&!turns.length)
+    markers.push({p:[0,1,1],n:[0,0,1]});
   if(entry.track){
     const key=cube.filter(s=>entry.track.includes(s.face)).find(sticker=>{
       const colors=cube.filter(s=>s.p.every((value,i)=>value===sticker.p[i])).map(s=>s.face);
@@ -266,6 +268,25 @@ function startLesson(lessonIndex, nextMode='learn') {
 function introduce(){
   const entry=item();
   if(mode==='three'&&entry.cases){
+    if(index===1){
+      playToy('train',1,'',()=>{
+        card.close();
+        startPractice();
+        note='Swipe the outlined sticker left, like the train.';
+        render();
+      },menu,{direct:true,fixed:true,offset:3});
+      return;
+    }
+    if(index>1&&entry.toy){
+      const {kind,prompt}=entry.toy;
+      playToy(kind,index,prompt,()=>{
+        card.close();
+        startPractice();
+        note=prompt;
+        render();
+      },menu,{direct:true,buttonLabel:'Use it on the cube',triple:index===2,one:index===4});
+      return;
+    }
     startPractice();
     return;
   }
@@ -583,7 +604,11 @@ function showCube(){
 const workshop=createWorkshop(replay=>{
   showCube();
   if(replay)resumeThree();
-  else startLesson(0,'three');
+  else {
+    startLesson(0,'three');
+    note='Same swipe. Lift the outlined white petal up.';
+    render();
+  }
 });
 if(workshop.needsPractice)workshop.enter();
 else{

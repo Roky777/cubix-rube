@@ -17,11 +17,19 @@ function button(text,run){
   return node;
 }
 function token(key,kind=''){
-  const [symbol,spoken,color]=symbols[key];
-  const node=el('span','toy-token '+color+' '+kind,symbol);
+  const [,spoken,color]=symbols[key];
+  const node=el('span','toy-token '+color+' '+kind);
   node.setAttribute('role','img');
   node.setAttribute('aria-label',spoken);
+  node.append(sprite(key));
   return node;
+}
+function sprite(name){
+  const picture=el('img','toy-sprite');
+  picture.src='./assets/toys/'+name+'.png';
+  picture.alt='';
+  picture.draggable=false;
+  return picture;
 }
 const rows=['sun','leaf','moon','wave'];
 const shift=(items,n)=>items.map((_,i)=>items[(i+n+items.length)%items.length]);
@@ -34,16 +42,49 @@ const near={left:1,right:-1};
 
 function trains({panel,status,finish,variant,options}){
   const home=[...rows];
-  let upper=shift(home,variant%2?1:2);
+  let upper=shift(home,options.offset??(variant%2?1:2));
   let lower=[...home];
   const tracks=el('div','toy-tracks');
   const topRail=el('div','toy-rail');
   const bottomRail=el('div','toy-rail');
   tracks.append(topRail,bottomRail);
   panel.append(tracks);
+  topRail.classList.add('swipe-train');
+  topRail.tabIndex=0;
+  topRail.setAttribute('aria-label','Train cars. Swipe left or right.');
+  function moveCars(direction){
+    upper=shift(upper,near[direction]);
+    render();
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+      const offset=direction==='left'?14:-14;
+      for(const carriage of topRail.children)
+        carriage.animate?.([{transform:'translateX('+offset+'px)'},{transform:'translateX(0)'}],{duration:170,easing:'ease-out'});
+    }
+  }
+  let drag=null;
+  topRail.addEventListener('pointerdown',event=>{
+    if(drag||event.button!==0)return;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY};
+    topRail.setPointerCapture(event.pointerId);
+  });
+  topRail.addEventListener('pointerup',event=>{
+    if(drag?.id!==event.pointerId)return;
+    const horizontal=event.clientX-drag.x;
+    const vertical=event.clientY-drag.y;
+    drag=null;
+    if(Math.abs(horizontal)>22&&Math.abs(horizontal)>Math.abs(vertical))moveCars(horizontal<0?'left':'right');
+  });
+  topRail.addEventListener('pointercancel',()=>{drag=null;});
+  topRail.addEventListener('keydown',event=>{
+    if(['ArrowLeft','ArrowRight'].includes(event.key)){
+      event.preventDefault();
+      moveCars(event.key==='ArrowLeft'?'left':'right');
+    }
+  });
   function render(){
     topRail.replaceChildren(...upper.map(key=>token(key,'train')));
     bottomRail.replaceChildren(...lower.map(key=>token(key,'station')));
+    topRail.classList.toggle('arrived',same(lower,home)&&same(upper,home));
     if(!same(lower,home))status.textContent='The stations moved. Put them back where they started.';
     else if(!same(upper,home))status.textContent='The lower track is parked. Match the cars above it.';
     else donePanel(status,'The cars matched. The parked track stayed in place.',finish);
@@ -52,9 +93,8 @@ function trains({panel,status,finish,variant,options}){
   const trackControls=(row,direction)=>{
     const upperTrack=row==='train';
     const action=button((upperTrack?'Cars':'Stations')+' '+(direction==='left'?'←':'→'),()=>{
-      if(upperTrack)upper=shift(upper,near[direction]);
-      else lower=shift(lower,near[direction]);
-      render();
+      if(upperTrack)moveCars(direction);
+      else {lower=shift(lower,near[direction]);render();}
     });
     panel.append(action);
   };
@@ -135,7 +175,7 @@ function lanterns({panel,status,finish,variant,options}){
   panel.append(tray);
   function render(){
     controls.forEach((control,i)=>{
-      control.textContent=lamps[i]?'☀':'◒';
+      control.replaceChildren(sprite('daisy-center'));
       control.classList.toggle('lamp-up',lamps[i]);
       control.setAttribute('aria-label','Lantern '+(i+1)+(lamps[i]?' shining up':' pointing down'));
     });
@@ -202,6 +242,76 @@ function parkingBay({panel,status,finish,variant}){
   render();
 }
 
+function petalLift({panel,status,finish}){
+  const board=el('div','petal-board');
+  const target=el('div','petal-slot east');
+  const mobile=button('',()=>{});
+  const rail=el('div','petal-rail');
+  const circle=el('div','petal-center');
+  circle.append(sprite('daisy-center'));
+  for(const direction of ['north','west','south']){
+    const planted=el('span','petal-slot '+direction);
+    planted.append(sprite('petal'));
+    board.append(planted);
+  }
+  target.setAttribute('aria-label','Empty petal spot');
+  mobile.className='petal-lift toy-button';
+  mobile.setAttribute('aria-label','White petal. Swipe upward or press Up.');
+  mobile.append(sprite('petal'));
+  board.append(rail,target,circle,mobile);
+  panel.append(board);
+  let finger=null;
+  let raised=false;
+  const track=(event)=>{
+    if(!finger)return 0;
+    const up=finger.y-event.clientY;
+    const across=Math.abs(finger.x-event.clientX);
+    return up>across*.85?Math.max(0,up):0;
+  };
+  const place=()=>{
+    if(raised)return;
+    raised=true;
+    mobile.classList.remove('dragging');
+    mobile.style.removeProperty('--travel');
+    board.classList.add('raised');
+    status.textContent='The last petal is in!';
+    mobile.disabled=true;
+    finish.disabled=false;
+    finish.focus();
+  };
+  mobile.addEventListener('pointerdown',event=>{
+    if(raised||finger||event.button!==0)return;
+    finger={id:event.pointerId,x:event.clientX,y:event.clientY};
+    mobile.classList.add('dragging');
+    mobile.setPointerCapture(event.pointerId);
+  });
+  mobile.addEventListener('pointermove',event=>{
+    if(finger?.id!==event.pointerId)return;
+    const limit=board.clientHeight*.45;
+    mobile.style.setProperty('--travel','-'+Math.min(track(event),limit)+'px');
+  });
+  mobile.addEventListener('pointerup',event=>{
+    if(finger?.id!==event.pointerId)return;
+    const distance=track(event);
+    finger=null;
+    mobile.classList.remove('dragging');
+    if(distance>=24)place();
+    else {
+      mobile.style.removeProperty('--travel');
+      status.textContent='Slide the petal up the rail.';
+    }
+  });
+  mobile.addEventListener('pointercancel',()=>{
+    finger=null;
+    mobile.style.removeProperty('--travel');
+    mobile.classList.remove('dragging');
+  });
+  mobile.addEventListener('keydown',event=>{
+    if(['ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();place();}
+  });
+  status.textContent='Swipe the loose petal up.';
+}
+
 const toys={
   train:{title:'Railway yard',task:'Match the cars to their stations. Keep the lower track parked.',build:trains},
   key:{title:'Ticket gate',task:'Pick the ticket that matches both signs on the gate.',build:tickets},
@@ -209,6 +319,7 @@ const toys={
   lamp:{title:'Lantern parade',task:'Turn each lantern up. Leave it in its own spot.',build:lanterns},
   swap:{title:'Seat shuffle',task:'Send everyone back to the seat with their sign.',build:swapSeats},
   parking:{title:'Room for one more',task:'Make an empty spot for the waiting parcel.',build:parkingBay},
+  lift:{title:'Petal lift',task:'Bring the last petal to the flower.',build:petalLift},
 };
 export function makeToy(kind,variant,onDone,{buttonLabel='Next puzzle',...options}={}){
   const toy=toys[kind];
@@ -223,9 +334,10 @@ export function makeToy(kind,variant,onDone,{buttonLabel='Next puzzle',...option
   toy.build({panel,status,finish,variant,options});
   return {title:toy.title,task:toy.task,visual};
 }
-export function playToy(kind,variant,linkedText,onCube,onMenu){
+export function playToy(kind,variant,linkedText,onCube,onMenu,options={}){
   const toy=makeToy(kind,variant,()=>{
-    showMessage('Spot the same idea','Now on the cube',linkedText,[['Try it',onCube],['Play the puzzle again',()=>playToy(kind,variant,linkedText,onCube,onMenu)]]);
-  },{buttonLabel:'Find it on the cube'});
+    if(options.direct){onCube();return;}
+    showMessage('Spot the same idea','Now on the cube',linkedText,[['Try it',onCube],['Play the puzzle again',()=>playToy(kind,variant,linkedText,onCube,onMenu,options)]]);
+  },{...options,buttonLabel:options.buttonLabel??(options.direct?'Try the same move':'Find it on the cube')});
   showMessage(toy.title,'Play first',toy.task,[['Menu',onMenu]],'',toy.visual);
 }
