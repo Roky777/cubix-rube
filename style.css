@@ -159,3 +159,12 @@ canvas:active { cursor: grabbing }
 @media (orientation:landscape) and (max-height:560px) {
   #pattern-line .recipe { justify-content:flex-start }
 }
+
+#white-layer,.white-quiz { display:grid; justify-items:center; gap:4px; margin:0 0 9px }
+.layer-picture { display:flex; justify-content:center; align-items:center; gap:5px }
+.layer-colors { display:inline-flex; gap:2px; padding:3px; border:1px solid #918364; border-radius:6px }
+.layer-colors:first-child { display:grid; grid-template-columns:repeat(2,7px); margin-right:3px }
+.layer-colors.matched { border-color:#88b9a8 }
+.layer-colors i { display:block; width:12px; height:12px; border-radius:2px }
+.layer-colors:first-child i { width:7px; height:7px }
+#white-layer b,.white-quiz b { color:#d4ecec; font-size:.78rem; line-height:1.2; text-align:center }

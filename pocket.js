@@ -23,6 +23,13 @@ for(const sticker of reference){
 }
 const isColorCorrect=s=>colorsByPosition.get(positionKey(s))===s.face;
 const bottom=cube=>cube.every(s=>s.p[1]!==-1||isColorCorrect(s));
+export function inspectWhiteLayer(cube){
+  const white=cube.filter(s=>s.n[1]===-1).map(s=>s.face);
+  const sides=[[2,1],[0,1],[2,-1],[0,-1]].map(([axis,sign])=>
+    cube.filter(s=>s.p[1]===-1&&s.n[axis]===sign).map(s=>s.face));
+  const face=white.length===4&&white.every(color=>color==='U');
+  return {white,sides,face,layer:face&&sides.every(([a,b])=>a===b)};
+}
 const topInPlace=cube=>bottom(cube)&&cube.every(s=>colorByCorner.get(s.p.join(',')).includes(s.face));
 const topYellow=cube=>cube.every(s=>s.n[1]!==1||s.face==='D');
 const at=(cube,p)=>cube.filter(s=>s.p.every((value,i)=>value===p[i]));
@@ -38,6 +45,7 @@ const rightSwap=around(swap,'RBLF');
 const diagonal=swap+' '+rightSwap+' '+swap;
 const sune="R U R' U R U2 R'";
 const frontQuick="F' U F";
+const splitWhiteFace=parse("L D L' D' L' F L2 D' L' D' L D L' F'");
 
 function fromGoal(notation, goal=isSolved) {
   const route=parse(notation);
@@ -86,24 +94,32 @@ export const lessons = [
     fromGoal(repeat(drop,2),rightSeated),fromGoal(repeat(drop,4),rightSeated),
     {track:'UFL',markHome:true,pattern:drop,group:4}),
   lesson('Finish the white layer','Use a white corner as your anchor. Match the other white corners to its side colours, one home at a time.','Four white stickers underneath, with a matching pair on every side.',
-    fromGoal(around(drop,'LFRB')+' '+drop,bottom),fromGoal(around(drop,'BLFR')+' '+repeat(drop,3),bottom)),
+    fromGoal(around(drop,'LFRB')+' '+drop,bottom),fromGoal(around(drop,'BLFR')+' '+repeat(drop,3),bottom),{showWhite:true}),
+  lesson('Check the white layer','Look underneath, then check the side pairs. Is this a white face or a finished layer?',
+    'All four white stickers point down, and the two bottom stickers on each side now match.',
+    fromGoal(drop,bottom),fromGoal(repeat(drop,3),bottom),
+    {checkSetup:inverse(splitWhiteFace),showWhite:true,tryText:'Use the four-turn drop. Check the white face and every side pair.'}),
+  lesson('Keep white safe','Once white is a layer, keep it underneath. A top turn leaves it alone. A side turn moves its corners.',
+    'The top corners moved while the finished white layer stayed together.',
+    withSetup("R R' U'","U",topInPlace),fromGoal("U'",topInPlace),
+    {showWhite:true,protectWhite:true,tryText:'Use only the top to move the yellow corners.'}),
   lesson('Find the yellow homes','The yellow sticker can point sideways. Check whether the other two colours match the pair beneath them.','The corner can be in the right place even when yellow is sideways.',
-    fromGoal('U',topInPlace),fromGoal("U'",topInPlace),{tryText:'Slide the top to match the two side colours.'}),
+    fromGoal('U',topInPlace),fromGoal("U'",topInPlace),{showWhite:true,protectWhite:true,tryText:'Slide the top to match the two side colours.'}),
   lesson('Swap two neighbours','Put the two corners to swap at the top front. Watch the swap move them while the bottom comes back.',
     'The two front corners trade places. Check the colours under them.',
-    fromGoal(swap,topInPlace),fromGoal("U' "+swap+' U',topInPlace),{pattern:swap}),
+    fromGoal(swap,topInPlace),fromGoal("U' "+swap+' U',topInPlace),{pattern:swap,showWhite:true,protectWhite:true,tryText:'Finish the whole swap. Watch the white layer come back.'}),
   lesson('Swap across the square','If two corners fit across the square, the other diagonal needs fixing. Use the neighbour swap three times.',
     'Three neighbour swaps can trade the two corners across the square.',
-    fromGoal(diagonal,topInPlace),fromGoal(around(diagonal,'BLFR'),topInPlace),{pattern:swap}),
+    fromGoal(diagonal,topInPlace),fromGoal(around(diagonal,'BLFR'),topInPlace),{pattern:swap,showWhite:true,protectWhite:true}),
   lesson('Turn yellow up','Work at the top front-right corner. Right down, bottom left, right up, bottom right. Finish all four turns every time.',
     'The bottom can look mixed while you work. It comes back at the end.',
-    twistOne.example,twistTwo.example,{pattern:twist}),
+    twistOne.example,twistTwo.example,{pattern:twist,showWhite:true,protectWhite:true,tryText:'Finish all four turns even if yellow points up after three.'}),
   lesson('Bring the next corner over','When yellow faces up, slide only the top to bring the next corner to the same spot. Keep the same front.',
     'Turning the top between corners makes the white layer come back.',
-    twistTwo.example,twistThree.example,{pattern:twist}),
+    twistTwo.example,twistThree.example,{pattern:twist,showWhite:true,protectWhite:true}),
   lesson('Put the tricks together','Build the white layer. Find the yellow homes. Turn yellow up.',
     'The same three steps work together on a full cube.',
-    stagesRun(false),stagesRun(true),{together:true}),
+    stagesRun(false),stagesRun(true),{together:true,showWhite:true}),
   {title:'Solve a fresh mix',rule:'Use the three tricks in order. Start with a white corner.',
     tryText:'White layer, yellow homes, yellow up.', solo:true},
 ];

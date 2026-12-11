@@ -1,6 +1,6 @@
 import { dot, faceTurn, faces, isSolved, isTurn, moveCube, reverseTurn } from './cube.js';
 import { card, patternRow, showMessage, turnWords } from './activity.js';
-import { faster, freshSetup, lessons, play, pocket, stateKey } from './pocket.js';
+import { faster, freshSetup, inspectWhiteLayer, lessons, play, pocket, stateKey } from './pocket.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
 
 const $=id=>document.getElementById(id);
@@ -34,7 +34,7 @@ function snapshot() {return {index,initial,turns,pose,phase,assist};}
 function save() {
   if(mode==='learn'&&phase!=='watch')lessonSave=snapshot();
   if(mode==='free')freeSave=snapshot();
-  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,freeSave,mastered,furthest,score,mode}));}catch{}
+  try{localStorage.setItem(storageKey,JSON.stringify({lessonSave,freeSave,mastered,furthest,score,mode,layerLessons:2}));}catch{}
 }
 function setupState(setup, history=[], angle=homePose) {
   initial=setup;
@@ -57,6 +57,10 @@ function validSave(state) {
 function restore() {
   const saved=read();
   if(!saved)return;
+  if(saved.layerLessons!==2){
+    if(saved.furthest>=6)saved.furthest+=2;
+    if(saved.lessonSave?.index>=6)saved.lessonSave.index+=2;
+  }
   mastered=Boolean(saved.mastered);
   furthest=Number.isInteger(saved.furthest)?clamp(saved.furthest,0,lessons.length-1):0;
   score=Array.isArray(saved.score)?saved.score.filter(ms=>Number.isFinite(ms)&&ms>0):[];
@@ -115,6 +119,40 @@ function updateClock(){
   const elapsed=timeEnd||(timeStart?performance.now()-timeStart:0);
   $('moves').textContent=formatTime(elapsed);
 }
+function layerPicture(readout,caption){
+  const bar=document.createElement('div');
+  bar.className='layer-picture';
+  const labels={U:'white',D:'yellow',F:'green',B:'blue',R:'red',L:'orange'};
+  const boxes=[
+    ['Underneath',readout.white,readout.face],
+    ...readout.sides.map((pair,i)=>[['Front','Right','Back','Left'][i],pair,pair[0]===pair[1]]),
+  ];
+  for(const [name,colors,ok] of boxes){
+    const group=document.createElement('span');
+    group.className='layer-colors'+(ok?' matched':'');
+    group.setAttribute('role','img');
+    group.setAttribute('aria-label',name+': '+colors.map(color=>labels[color]).join(', '));
+    for(const color of colors){
+      const chip=document.createElement('i');
+      chip.style.background=faces[color].color;
+      group.append(chip);
+    }
+    bar.append(group);
+  }
+  const status=document.createElement('b');
+  status.textContent=caption;
+  return [bar,status];
+}
+function renderWhiteLayer(inLesson){
+  const panel=$('white-layer');
+  panel.hidden=!inLesson||!item().showWhite||!['watch','cube'].includes(phase);
+  if(panel.hidden)return;
+  const report=inspectWhiteLayer(cube);
+  const status=report.layer?'White layer together'
+    :item().protectWhite?(phase==='watch'||routeAt()?'White moved. Watch for it to come back.':'White moved. Undo or try the shown pattern.')
+    :report.face?'White face only. Look at the side pairs.':'Build the white layer';
+  panel.replaceChildren(...layerPicture(report,status));
+}
 function render() {
   const inLesson=learning();
   const progress=inLesson&&phase==='cube'?routeAt():null;
@@ -145,6 +183,7 @@ function render() {
   $('undo').disabled=!turns.length||animating||phase!=='cube';
   $('reset').textContent=inLesson?'Retry':'Reset';
   $('reset').hidden=inLesson&&phase!=='cube';
+  renderWhiteLayer(inLesson);
   view.draw();
 }
 
@@ -168,13 +207,25 @@ function startLesson(lessonIndex, nextMode='learn') {
   assist=false;
   note='';
   practiceSave=null;
-  setupState(item().demo?.setup??[]);
+  setupState(item().checkSetup??item().demo?.setup??[]);
   save();
   render();
   introduce();
 }
 function introduce(){
   const entry=item();
+  if(entry.checkSetup){
+    const picture=document.createElement('div');
+    picture.className='white-quiz';
+    picture.append(...layerPicture(inspectWhiteLayer(play(entry.checkSetup)),'White underneath · side pairs'));
+    const answer=right=>showMessage(right?'Only the white face':'Look at the side pairs',lessonLabel(),
+      right?'A finished layer has four whites underneath and a matching pair on each side.'
+        :'Look for the split colours on the bottom row. White underneath is just the first check.',
+      right?[['Watch a corner go home',()=>watch()],['Menu',menu]]:[['Look again',introduce]]);
+    showMessage(entry.title,lessonLabel(),entry.rule,
+      [['Only the face',()=>answer(true)],['Finished layer',()=>answer(false)],['Menu',menu]],'',picture);
+    return;
+  }
   if(entry.solo){
     showMessage(entry.title,lessonLabel(),entry.rule,[['Give me a mix',()=>startPractice()],['Review tricks',review]]);
     return;
@@ -280,8 +331,9 @@ function review(){
     ['First turns',()=>startLesson(0)],
     [furthest>=3?'Four-turn drop':'Match a corner',()=>startLesson(Math.min(3,furthest))],
   ];
-  if(furthest>=6)options.push(['Yellow homes',()=>startLesson(6)]);
-  if(furthest>=9)options.push(['Yellow up',()=>startLesson(9)]);
+  options.push(['Check the white layer',()=>startLesson(6)],['Keep white safe',()=>startLesson(7)]);
+  if(furthest>=8)options.push(['Yellow homes',()=>startLesson(8)]);
+  if(furthest>=11)options.push(['Yellow up',()=>startLesson(11)]);
   options.push(['Furthest game',()=>startLesson(furthest)]);
   showMessage('Review a trick','2×2','Choose a trick to watch it again.',options);
 }
@@ -296,13 +348,28 @@ function menu(){
   showMessage('Cube Quest','2×2','Choose what to play.',options);
 }
 function help(){
-  showMessage('See the trick again?',lessonLabel(),item().rule,
-    [['Watch again',()=>watch(true)],['Show next turn',()=>{
+  const routes=[['Watch again',()=>watch(true)],['Show next turn',()=>{
       assist=true;
       note=routeAt()?'Follow the glowing sticker.':'Undo to your last match, or use Retry.';
       save();
       render();
-    }],['Keep trying',()=>{}]],item().pattern);
+    }],['Keep trying',()=>{}]];
+  if(item().protectWhite&&!inspectWhiteLayer(cube).layer)
+    routes.splice(2,0,['Restore white',restoreWhite]);
+  showMessage('See the trick again?',lessonLabel(),item().rule,routes,item().pattern);
+}
+function restoreWhite(){
+  let position=play(initial);
+  let checkpoint=inspectWhiteLayer(position).layer?0:null;
+  turns.forEach((turn,i)=>{
+    position=moveCube(position,turn);
+    if(inspectWhiteLayer(position).layer)checkpoint=i+1;
+  });
+  if(checkpoint===null)return;
+  setupState(initial,turns.slice(0,checkpoint),pose);
+  note='White is back. Move the top, or use the whole pattern.';
+  save();
+  render();
 }
 
 function resume(){

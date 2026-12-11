@@ -33,12 +33,13 @@ export function patternRow(notation,active=-1){
   return row;
 }
 
-export function showMessage(heading,label,message,options,pattern=''){
+export function showMessage(heading,label,message,options,pattern='',visual=null){
   badge.textContent=label;
   title.textContent=heading;
   body.replaceChildren(el('p','',message));
   actions.replaceChildren();
   if(pattern)body.append(patternRow(pattern));
+  if(visual)body.append(visual);
   for(const [text,run] of options){
     const element=el('button','card-button',text);
     element.type='button';
