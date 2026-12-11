@@ -1,6 +1,7 @@
 import { dot, faceTurn, faces, isSolved, isTurn, moveCube, reverseTurn, scramble } from './cube.js';
 import { card, patternRow, showMessage, turnWords } from './activity.js';
 import { earlyPlan, goalPicture } from './coach.js';
+import { createCampaign, stationBrief, stations } from './campaign.js';
 import { playToy } from './discovery.js';
 import { learningCube } from './games.js';
 import { faster, freshSetup, inspectWhiteLayer, lessons, play, pocket, stateKey } from './pocket.js';
@@ -8,6 +9,7 @@ import { smallToys } from './transfer.js';
 import { focusedStickers, milestones, progressForStep, threeLessons } from './three-course.js';
 import { CubeView, dragForSticker, homePose } from './view.js';
 import { createWorkshop } from './workshop.js';
+import { createTilt } from './tilt.js';
 
 const $=id=>document.getElementById(id);
 const canvas=$('cube');
@@ -20,7 +22,7 @@ const distance=(a,b)=>[a[0]-b[0],a[1]-b[1]];
 const formatTime=ms=>(ms/1000).toFixed(1)+'s';
 
 let pose={...homePose}, initial=[], turns=[], cube=pocket();
-let gesture=null, preview=null, frame=0, animating=false, watchTask=0;
+let gesture=null, orbit=null, preview=null, frame=0, animating=false, watchTask=0;
 let mode='three', index=0, furthest=0, mastered=false, score=[];
 let caseIndex=0, furthestThree=0, watchExample=null, rehearsalCheckpoint=0;
 let masteredThree=false, threeScore=[], lastThree=null, transferPrompt='';
@@ -29,6 +31,7 @@ let watchPaused=false, lookForEdge=false;
 let earlyGuidance=new Map();
 let lessonSave=null, freeSave=null, practiceSave=null, assist=false, note='';
 let timeStart=0, timeEnd=0, interrupted=false;
+let tilt=null;
 
 const order=()=>mode==='three'||mode==='speed3'?3:2;
 const racing=()=>mode==='speed'||mode==='speed3';
@@ -66,6 +69,7 @@ function setupState(setup, history=[], angle=homePose) {
   turns=history;
   pose={...angle};
   cube=play([...initial,...turns],base());
+  tilt?.reset();
 }
 function prepareMap() {
   routeMap=new Map();
@@ -289,8 +293,11 @@ function render() {
 
 function cancel() {
   const active=gesture;
+  const captured=orbit?.points;
   gesture=null;
+  orbit=null;
   if(active&&canvas.hasPointerCapture(active.id))canvas.releasePointerCapture(active.id);
+  if(captured)for(const id of captured.keys())if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
   clearTimeout(watchTask);
   cancelAnimationFrame(frame);
   preview=null;
@@ -298,6 +305,7 @@ function cancel() {
   watchPaused=false;
   lookForEdge=false;
   animating=false;
+  $('mode').disabled=false;
 }
 function startLesson(lessonIndex, nextMode='learn') {
   cancel();
@@ -320,8 +328,10 @@ function startLesson(lessonIndex, nextMode='learn') {
 function introduce(){
   const entry=item();
   if(teachingStep()){
-    showMessage(entry.title,lessonLabel(),entry.rule,
-      [['Practise together',()=>watch()],['Try on my own',()=>startPractice()],['Menu',menu]],'',goalPicture(index));
+    const actions=[['Practise together',()=>watch()]];
+    if(index<furthestThree)actions.push(['Try on my own',()=>startPractice()]);
+    actions.push(['Map',showCampaign]);
+    showMessage(entry.title,stations[index].name,entry.rule,actions,'',stationBrief(index,goalPicture(index)));
     return;
   }
   const toy=entry.toy||(mode==='learn'&&smallToys[entry.title]);
@@ -342,11 +352,11 @@ function introduce(){
     return;
   }
   if(entry.solo){
-    showMessage(entry.title,lessonLabel(),entry.rule,[['Give me a mix',()=>startPractice()],['Review tricks',review]]);
+    showMessage(entry.title,lessonLabel(),entry.rule,[['Give me a mix',()=>startPractice()],['Map',showCampaign]]);
     return;
   }
   if(mode==='three'&&entry.together){
-    showMessage(entry.title,lessonLabel(),entry.rule,[['Try the eight steps',()=>startPractice()],['Watch a full solve',()=>watch()],['Menu',menu]]);
+    showMessage(entry.title,lessonLabel(),entry.rule,[['Practise the full solve',()=>startPractice()],['Watch a full solve',()=>watch()],['Map',showCampaign]]);
     return;
   }
   showMessage(entry.title,lessonLabel(),entry.rule,[['Watch the trick',()=>watch()],['Menu',menu]],entry.pattern);
@@ -501,22 +511,24 @@ function advance(){
   if(mode==='three'&&!item().solo){
     const nextCase=caseIndex+1<(item().cases?.length??1);
     if(nextCase){
-      showMessage('Case complete!',lessonLabel(),course?.payoff??item().payoff,
-        [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Menu',menu]],
+      showMessage('Practice complete!',lessonLabel(),course?.payoff??item().payoff,
+        [['Try another case',()=>{caseIndex++;startPractice();}],['Replay case',()=>startPractice()],['Map',showCampaign]],
         '',teachingStep()?goalPicture(index):null);
       return;
     }
-    const label=index===milestones.length-1?'Practise a full solve':index===milestones.length?'Try a fresh mix':'Next step';
-    showMessage(index<milestones.length?'Step complete!':'Ready for a fresh mix?',lessonLabel(),item().payoff,
-      [[label,()=>startLesson(index+1,'three')],['Replay case',()=>startPractice()],['Menu',menu]]);
+    if(teachingStep()){
+      showMessage(stations[index].name+' repaired!',lessonLabel(),item().payoff,
+        [['Back to the map',showCampaign],['Replay case',()=>startPractice()]]);
+    }else showMessage('Ready for a fresh mix?',lessonLabel(),item().payoff,
+      [['Light the tower',()=>startLesson(index+1,'three')],['Map',showCampaign]]);
     return;
   }
   if(!item().solo){
     showMessage('You got it!',lessonLabel(),item().payoff,
       [['Next game',()=>startLesson(index+1,mode)],['Play again',()=>startPractice()],['Menu',menu]]);
   }else if(mode==='three'){
-    showMessage('You solved a 3×3!',lessonLabel(),'Try a fresh mix on a real cube. Then practise your own time on a new mix.',
-      [['Time a 3×3 solve',()=>switchMode('speed3')],['New 3×3 mix',()=>startLesson(index,'three')],['Menu',menu]]);
+    showMessage('The tower is lit!',lessonLabel(),'You solved a fresh 3×3 on your own. The workshop is glowing again.',
+      [['Back to the map',showCampaign],['Try a new mix',()=>startLesson(index,'three')]]);
   }else{
     showMessage('You solved a 2×2!',lessonLabel(),'The 3×3 keeps the same corners and adds pieces with two colours. Find where those new pieces go.',
       [['Start 3×3',()=>resumeThree()],['Faster 2×2 tricks',()=>startLesson(0,'faster')],['Time a 2×2 solve',()=>switchMode('speed')],['Menu',menu]]);
@@ -580,6 +592,7 @@ function review(){
   showMessage('Review a trick','2×2','Choose a trick to watch it again.',options);
 }
 function menu(){
+  if(mode==='three'){showCampaign();return;}
   if(racing()&&timeStart&&!timeEnd)interrupted=true;
   const options=[
     ['Keep playing',()=>{if(learning()&&phase==='ready')introduce();else if(learning()&&phase==='won')advance();}],
@@ -688,6 +701,7 @@ function finishSpeed(){
 
 function animate(turn,from,target,done){
   animating=true;
+  $('mode').disabled=true;
   const start=performance.now();
   const duration=reduced.matches?0:(phase==='watch'?280:155);
   const tick=time=>{
@@ -700,6 +714,7 @@ function animate(turn,from,target,done){
     }
     preview=null;
     animating=false;
+    $('mode').disabled=false;
     done?.();
     render();
   };
@@ -722,36 +737,119 @@ const view=new CubeView(canvas,()=>({
     ? focusedStickers(cube,index):null,
 }));
 function showCube(){
+  $('adventure').hidden=true;
   $('workshop').hidden=true;
   $('cube-game').hidden=false;
   document.title='Cube Quest';
+}
+const adventure=createCampaign(enterStation);
+function showCampaign(){
+  if(card.open)card.close();
+  if(gesture||orbit){
+    const waiting=[watchPaused,lookForEdge,activeMove];
+    cancel();
+    [watchPaused,lookForEdge,activeMove]=waiting;
+  }
+  tilt?.stop();
+  $('tilt-status').hidden=true;
+  $('workshop').hidden=true;
+  $('cube-game').hidden=true;
+  $('adventure').hidden=false;
+  adventure.show(furthestThree,masteredThree);
+  document.title='Cube Quest · Workshop map';
+  $('map-title').focus();
+}
+function enterStation(stationIndex){
+  if(stationIndex>furthestThree)return;
+  const target=stationIndex===milestones.length?Math.min(milestones.length+1,furthestThree):stationIndex;
+  showCube();
+  if(mode==='three'&&index===target&&phase==='watch'){render();return;}
+  if(lastThree?.index===target&&lastThree.phase!=='won')resumeThree();
+  else startLesson(target,'three');
 }
 const workshop=createWorkshop(()=>{
   showCube();
   resumeThree();
 });
-showCube();
-if((mode==='learn'&&!lessonSave)||(mode==='three'&&!lastThree))startLesson(0,mode);
-else {
-  render();
-  if(learning()&&phase==='ready')introduce();
-  if(learning()&&phase==='won')advance();
+const portrait=matchMedia('(orientation: portrait)');
+let reopenCard=false;
+function orientScreen(){
+  document.body.classList.toggle('portrait-only',portrait.matches);
+  $('rotate-screen').hidden=!portrait.matches;
+  tilt?.reset();
+  if(portrait.matches&&card.open){
+    reopenCard=true;
+    card.close();
+  }else if(!portrait.matches&&reopenCard){
+    reopenCard=false;
+    if(!$('cube-game').hidden&&!card.open)card.showModal();
+  }
 }
+portrait.addEventListener('change',orientScreen);
+const lock=$('landscape-lock');
+lock.hidden=typeof screen.orientation?.lock!=='function';
+lock.onclick=async()=>{
+  try{
+    if(!document.fullscreenElement&&document.documentElement.requestFullscreen)
+      await document.documentElement.requestFullscreen();
+    await screen.orientation.lock('landscape');
+  }catch{
+    lock.hidden=true;
+  }
+};
+tilt=createTilt($('tilt'),$('tilt-status'),{
+  read:()=>pose,
+  write:next=>{pose=next;view.draw();},
+  blocked:()=>Boolean(gesture||orbit)||animating||card.open||portrait.matches||$('cube-game').hidden,
+});
+$('home-view').onclick=()=>{
+  pose={...homePose};
+  tilt.reset();
+  view.draw();
+  save();
+};
+showCampaign();
+orientScreen();
 $('goal').onclick=()=>{
   if(teachingStep()&&phase==='cube')
     showMessage(item().title,lessonLabel(),item().rule,[['Back to the cube',()=>{canvas.focus();}]],'',goalPicture(index));
 };
 
 canvas.addEventListener('pointerdown', event => {
-  if (event.button !== 0 || animating || gesture || (phase!=='cube'&&!pacedWatch()) || card.open) return;
+  if (event.button !== 0 || animating || orbit || (phase!=='cube'&&!pacedWatch()) || card.open) return;
   const start = view.point(event);
-  gesture = { id: event.pointerId, start, sticker: view.pick(start), pose: { ...pose }, drag: null, travel: 0 };
+  if(gesture){
+    if(event.pointerType!=='touch'||gesture.type!=='touch')return;
+    const points=new Map([[gesture.id,gesture.latest],[event.pointerId,start]]);
+    orbit={points, origin:orbitCenter(points), pose:{...pose}};
+    gesture=null;
+    preview=null;
+    canvas.setPointerCapture(event.pointerId);
+    view.draw();
+    return;
+  }
+  gesture = { id: event.pointerId, type:event.pointerType, start, latest:start, sticker: view.pick(start), pose: { ...pose }, drag: null, travel: 0 };
+  tilt.reset();
   canvas.setPointerCapture(event.pointerId);
 });
 
+function orbitCenter(points){
+  const [a,b]=points.values();
+  return [(a[0]+b[0])/2,(a[1]+b[1])/2];
+}
 function updateGesture(event) {
+  if(orbit?.points.has(event.pointerId)){
+    orbit.points.set(event.pointerId,view.point(event));
+    if(orbit.points.size===2){
+      const [dx,dy]=distance(orbitCenter(orbit.points),orbit.origin);
+      pose={yaw:orbit.pose.yaw-dx*.014,pitch:boundPitch(orbit.pose.pitch+dy*.014)};
+      view.draw();
+    }
+    return;
+  }
   if (!gesture || gesture.id !== event.pointerId) return;
-  const offset = distance(view.point(event), gesture.start);
+  gesture.latest=view.point(event);
+  const offset = distance(gesture.latest, gesture.start);
   const [dx, dy] = offset;
   if (!gesture.sticker) {
     pose = {
@@ -773,6 +871,7 @@ function updateGesture(event) {
 
 canvas.addEventListener('pointermove', updateGesture);
 canvas.addEventListener('pointerup', event => {
+  if(orbit?.points.has(event.pointerId)){endOrbit(event.pointerId);return;}
   if (!gesture || gesture.id !== event.pointerId) return;
   updateGesture(event);
   const tap=lookForEdge&&Math.hypot(...distance(view.point(event),gesture.start))<10;
@@ -786,7 +885,16 @@ canvas.addEventListener('pointerup', event => {
   else animate(drag.turn, from, 0);
 });
 
+function endOrbit(id){
+  orbit.points.delete(id);
+  if(!orbit.points.size){
+    orbit=null;
+    tilt.reset();
+    save();
+  }
+}
 function cancelGesture(event) {
+  if(orbit?.points.has(event.pointerId)){endOrbit(event.pointerId);return;}
   if (!gesture || event.pointerId !== gesture.id) return;
   const turn = gesture.drag?.turn;
   gesture = null;
@@ -800,11 +908,11 @@ canvas.addEventListener('keydown', event => {
   const name = event.key.toUpperCase();
   if (Object.hasOwn(faces, name) && !event.metaKey && !event.altKey && !event.ctrlKey) {
     event.preventDefault();
-    if (!gesture && !event.repeat) turnLayer(faceTurn(name, event.shiftKey));
+    if (!gesture && !orbit && !event.repeat) turnLayer(faceTurn(name, event.shiftKey));
     return;
   }
   const delta = { ArrowUp: [0, .25], ArrowDown: [0, -.25], ArrowLeft: [.3, 0], ArrowRight: [-.3, 0] }[event.key];
-  if (!delta || gesture) return;
+  if (!delta || gesture || orbit) return;
   event.preventDefault();
   pose.yaw += delta[0];
   pose.pitch = boundPitch(pose.pitch + delta[1]);
@@ -812,14 +920,7 @@ canvas.addEventListener('keydown', event => {
   save();
 });
 
-$('mode').onclick=()=>{
-  if(phase==='watch'&&!pacedWatch()){
-    clearTimeout(watchTask);
-    cancelAnimationFrame(frame);
-    startPractice(practiceSave);
-  }
-  menu();
-};
+$('mode').onclick=showCampaign;
 $('mix').onclick=()=>{
   if(mode==='free')mix(true);
   else if(racing())switchMode(mode);

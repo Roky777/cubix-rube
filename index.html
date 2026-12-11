@@ -4,12 +4,36 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#121519">
-  <meta name="description" content="Play short games, solve a 3D cube by touch, and race your own time.">
-  <title>Cube Quest · Learn the 3×3</title>
+  <meta name="description" content="Repair a floating workshop as you learn to solve a real 3×3 cube.">
+  <title>Cube Quest · Workshop Adventure</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./game.js"></script>
 </head>
 <body>
+  <main id="adventure" class="adventure" aria-labelledby="map-title" hidden>
+    <header class="adventure-head">
+      <div class="adventure-brand"><h1 id="map-title" tabindex="-1">Cube Quest</h1><span>Restore the floating workshop</span></div>
+      <div class="repair-count"><span id="repair-label"></span><progress id="repair-progress" max="8" value="0" aria-label="Stations repaired"></progress></div>
+    </header>
+    <div class="adventure-layout">
+      <section class="map-story" aria-labelledby="station-title">
+        <p class="map-story-step" id="station-step"></p>
+        <h2 id="station-title"></h2>
+        <p id="station-story"></p>
+        <button id="enter-station" type="button"></button>
+      </section>
+      <section class="map-world" aria-label="Workshop map">
+        <ol id="level-map" class="level-map"></ol>
+      </section>
+    </div>
+  </main>
+  <section id="rotate-screen" class="rotate-screen" role="region" aria-labelledby="rotate-title" hidden>
+    <div><span class="rotate-icon" aria-hidden="true">↻</span>
+      <h2 id="rotate-title">Turn your phone sideways</h2>
+      <p>Cube Quest plays in landscape.</p>
+      <button id="landscape-lock" type="button" hidden>Play in landscape</button>
+    </div>
+  </section>
   <main id="workshop" class="workshop" aria-labelledby="workshop-title" hidden>
     <div class="workshop-play">
       <h1 id="workshop-title" tabindex="-1">Puzzle Workshop</h1>
@@ -24,16 +48,19 @@
       <div class="hud-actions">
         <span id="moves" aria-label="0 turns" hidden></span>
         <button type="button" id="goal" hidden>Goal</button>
-        <button type="button" id="mode">Menu</button>
+        <button type="button" id="tilt" aria-pressed="false">Tilt view</button>
+        <button type="button" id="home-view">Home view</button>
+        <button type="button" id="mode">Map</button>
       </div>
     </header>
     <div id="space" class="space">
-      <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2><p id="step-progress" hidden></p><p id="move-pace" hidden></p><div id="pattern-line" hidden></div></div>
       <canvas id="cube" tabindex="0" aria-label="3D cube" aria-describedby="instructions keyboard-help"></canvas>
     </div>
     <footer class="controls">
+      <div id="mission" class="mission"><span id="level"></span><h2 id="objective"></h2><p id="step-progress" hidden></p><p id="move-pace" hidden></p><div id="pattern-line" hidden></div></div>
+      <p id="tilt-status" role="status" hidden></p>
       <div id="white-layer" hidden></div>
-      <p id="instructions">Swipe the cube to turn a layer. Drag outside to look around.</p>
+      <p id="instructions">Swipe one layer to turn it. Drag beside the cube or use two fingers to look around.</p>
       <p class="sr-only" id="keyboard-help">Arrow keys move the view. Use U, D, L, R, F, and B to turn faces. Hold Shift to reverse.</p>
       <div class="actions">
         <button type="button" id="mix">Play</button>

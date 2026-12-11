@@ -1,5 +1,11 @@
 # Puzzle Workshop art
 
+## Workshop adventure map prompt
+
+Generated with the built-in ImageGen tool. The landscape game map is `dist/assets/workshop-map.webp`.
+
+Use case: illustration-story game map background plate. Create a wide horizontal landscape 16:9 original illustrated adventure map for a young child’s cube-learning game. The art direction is restrained hand-inked European storybook illustration with deliberate dark-brown outlines, broad matte painted color blocks, quiet shadows, slate-teal and pale blue atmosphere with touches of warm walnut, golden brass and lit amber windows. A gently angled bird’s eye look over an interconnected floating clockwork workshop village at late afternoon: left a glass greenhouse and flower beds, middle left a small courtyard and lift, middle right wooden bridges and toothed gears, right a lantern loft and handsome clock tower with an unlit beacon atop the tower. Thin mist and an airy pale horizon at far edges. Leave lots of quiet mid-value flat grass or worn wooden path across the center and lower-middle 80 percent to overlay a network of interactive numbered level buttons; keep busy tree crowns, machinery, and tall buildings to the top and side margins. Clear topology, rich crafted shapes and not shiny 3D. Warm, inviting, mechanically curious, approachable for ages 6 to 8. Wide stage composition with no text, no logos, no numbers, no lines intended to connect icons, no people, no cube, no embedded interface, no watermark.
+
 Generated with the built-in ImageGen tool. The workshop uses the handoff PDF's restrained ink illustration and painted controls. PNG files are in `dist/assets/toys/`.
 
 ## Conservatory background prompt
